@@ -630,11 +630,13 @@ end
   cancel=0b
   self->rcopy,info.cur_sel,lfile,err=err,cancel=cancel
   if is_string(err) and ~cancel then xack,err,group=info.main
-  if is_string(lfile) then begin
-   clobber=self->getprop(/clobber)
-   use_plotman=(self->getprop(/plotman) eq 1)
-   if clobber and ~use_plotman then !show_synop.fifo->delete,lfile
-  endif
+  
+  ;if is_string(lfile) then begin
+  ; clobber=self->getprop(/clobber)
+  ; use_plotman=(self->getprop(/plotman) eq 1)
+  ; if clobber and ~use_plotman then !show_synop.fifo->delete,lfile
+  ;endif
+  
   fname=lfile[0]
   info=rep_tag_value(info,fname,'cur_fsel')
   self->setprop,info=info
@@ -686,9 +688,11 @@ end
 
     if ans then begin
      file_delete,dfile,/quiet
-     dprint,'..deleting '+dfile
-     use_plotman=(self->getprop(/plotman) eq 1)
-     if ~use_plotman then !show_synop.fifo->delete,dfile
+	 
+    ; dprint,'..deleting '+dfile
+    ; use_plotman=(self->getprop(/plotman) eq 1)
+    ; if ~use_plotman then !show_synop.fifo->delete,dfile
+	
     endif
    endfor
    info=rep_tag_value(info,'','cur_fsel')
@@ -749,17 +753,19 @@ end
 ;-- check if this selection already cached
 
    self->setprop,info=info
-   data=!show_synop.fifo->get(file_id)
-   status=(obj_valid(data))[0]
-   if status then begin
-    if have_method(data,'has_data') then begin
-     status=data->has_data()
-     if ~status then message,'Object is missing data.',/info
-    endif
-   endif
+   
+  ; data=!show_synop.fifo->get(file_id)
+  ; status=(obj_valid(data))[0]
+  ; if status then begin
+  ;  if have_method(data,'has_data') then begin
+  ;   status=data->has_data()
+  ;   if ~status then message,'Object is missing data.',/info
+  ;  endif
+  ; endif
   
   ;-- if not, read it
 
+   status=0b
    if ~status then begin
     class=self->get_class(file_id)
     data=obj_new(class)
@@ -820,7 +826,7 @@ end
 
    chk=self->do_prep(rfile,read_again=read_again)
    read_again=1b
-   if ~read_again then !show_synop.fifo->set,rfile,data
+ ;  if ~read_again then !show_synop.fifo->set,rfile,data
 
   endfor
  endif

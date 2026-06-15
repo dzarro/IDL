@@ -842,7 +842,7 @@ pro map::plot,k,_extra=extra,surface=surface,shade_surf=shade_surf,$
   if (count gt 1) && (n_params() eq 0) then begin
    ids=self->mget(/id)
    times=self->mget(/time)
-   ks=xsel_list_multi(ids+' '+times,cancel=cancel,/index,multiple=0)
+   ks=xsel_list_multi(ids+' '+times,cancel=cancel,/index,multiple=0,label='Select image from list below:')
    if cancel then return
    ks=ks[0]
   endif
@@ -931,17 +931,16 @@ pro map::plotman, k, plotman_obj=plotman_obj, panel_description = panel_desc, $
   ;it's used instead of get(/desc)
 
   valid_panel_desc =  n_elements( panel_desc ) eq count && is_string( panel_desc )
-
+  
   for i=0,n_elements(val)-1 do begin
-    kval=val[i]
-    desc = valid_panel_desc ? panel_desc[i] : self->get(kval,/desc)
+   kval=val[i]
+   desc = valid_panel_desc ? panel_desc[i] : self->get(kval,/desc)
 	
    if (count eq 1) then kobj=self else kobj=self->clone(kval)
    noclone=(count gt 1)
    
-  
    plotman_obj -> new_panel, input=kobj, plot_type='image', desc =desc,$
-      _extra=extra,nodup=0,replace=1,noclone=noclone
+      _extra=extra,nodup=0,/replace,noclone=noclone
   endfor
 
   return & end

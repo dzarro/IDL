@@ -74,6 +74,7 @@ if (count eq 0) then return
 do_prep=~keyword_set(no_prep)
 self->empty
 have_iris_path=self->have_path(_extra=extra)
+
 k=0
 for i=0,count-1 do begin
  err='' & dfile=rfile[i]
@@ -92,27 +93,40 @@ for i=0,count-1 do begin
 
  if ~is_struct(index) then begin
   err='Error reading - '+dfile
-  mprint,err
+  mprint,err,_extra=extra
   continue
  endif
 
 ;-- prep file
 
  if do_prep && ~prepped then begin
-  iris_prep,index,data,pindex,pdata
-  if is_struct(pindex) then begin
-   index=pindex & data=temporary(pdata)
-  endif else begin 
-   err='Error prepping - '+dfile
-   continue
+  if have_iris_path then begin
+   iris_prep,index,data,pindex,pdata
+   if is_struct(pindex) then begin
+    index=pindex & data=temporary(pdata)
+   endif else begin 
+    err='Error prepping - '+dfile
+    continue
+   endelse
+  endif else begin
+   if i eq 0 then mprint,'Skipping prepping.'
   endelse
  endif
 
 ;-- make maps
 
  nimg=n_elements(index)
+ sel=indgen(nimg)
+ if nimg gt 1 then begin
+  id=index.obs_desc
+  sel=xsel_list_multi(id,cancel=cancel,/index)
+  if cancel then continue
+ endif
+ 
+ nimg=n_elements(sel)
  for j=0,nimg-1 do begin
-  self->mk_map,index[j],data[*,*,j],k,_extra=extra,filename=dfile,id=index[j].obs_desc,/wcs
+  jj=sel[j]
+  self->mk_map,index[jj],data[*,*,jj],k,_extra=extra,filename=dfile,id='IMG# '+trim2(jj)+' '+index[jj].obs_desc,/wcs
   self->set,k,grid=30,/limb,/log
   self->colors,k
   k=k+1
@@ -123,9 +137,9 @@ endfor
 count=self->get(/count)
 if count eq 0 then begin 
  err='No maps created.'
- mprint,err
+ mprint,err,_extra=extra
  return
-endif
+endif else mprint,trim(count)+' maps created.'
 
 if keyword_set(roll_correct) then self->roll_correct
 
@@ -179,9 +193,9 @@ function iris::have_path,err=err,verbose=verbose,_extra=extra
 
 err='' & ok=1b
 
-if ~have_proc('read_iris') then begin
+if ~have_proc('read_iris') || ~have_proc('read_iris_l2') || ~have_proc('iris_prep') then begin
  ssw_path,/iris,/quiet
- if ~have_proc('read_iris') then begin
+ if ~have_proc('read_iris') || ~have_proc('read_iris_l2') || ~have_proc('iris_prep') then begin
   err='IRIS branch of SSW not installed.'
  endif
 endif
