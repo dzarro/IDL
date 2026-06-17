@@ -209,7 +209,7 @@ if (error ne 0) then begin
  mprint,err,_extra=extra
  catch, /cancel
  message,/reset
- return
+; return
  goto,bail  
 endif
   
@@ -317,7 +317,7 @@ if newer_local_file && keyword_set(keep_newer) && ~clobber then begin
  return
 endif
 
-if (bsize gt 0) && (osize gt 0) then size_change=(long(bsize) ne long(osize))
+if (bsize ge 0) && (osize ge 0) then size_change=(long(bsize) ne long(osize))
 download=~have_file || clobber || size_change || time_change || is_string(query)
 if ~download then begin
  if verbose then begin
@@ -331,6 +331,7 @@ endif
 ;-- initialize object 
 
 if verbose then mprint,'Downloading to: '+ofile,_extra=extra
+
 ourl=obj_new('idlneturl2',durl,_extra=extra,browser=used_browser)
 
 ;-- show progress bar?
@@ -362,8 +363,7 @@ if is_blank(t_ofile) then t_ofile=''
 
 if obj_valid(ourl) then begin
  sock_message,ourl,disposition=disposition,date=rdate,size=bsize,encoding=encoding,_extra=extra,$
-              code=code,verbose=verbose,err=err
- obj_destroy,ourl
+              code=code,verbose=verbose,err=err,type=type
 endif
 
 if ptr_valid(callback_data) then begin
@@ -420,8 +420,8 @@ endif
 
 ;-- gunzip if encoded
 
-if is_string(encoding) then begin
- if encoding eq 'gzip' then begin
+if is_string(encoding) || is_string(type) then begin
+ if (encoding eq 'gzip')  then begin
   g_ofile=t_ofile+'.gz'
   file_copy,t_ofile,g_ofile,/overwrite,/allow_same,/noexpand_path,/force
   file_gunzip,g_ofile,verbose=verbose,/delete

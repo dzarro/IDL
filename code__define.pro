@@ -1,8 +1,7 @@
 
 function code::init,program,_ref_extra=extra
 
-self.code=ptr_new('',/all)
-
+self.source=ptr_new('',/all)
 if is_string(program) then self->load,program,_extra=extra
 
 return,1
@@ -15,9 +14,8 @@ end
 pro code::compile,_ref_extra=extra,err=err
 
 err=''
-code=self->getprop(/code,err=err)
-if is_string(err) then return
-compile,code,_extra=extra,err=err
+source=self->getprop(/source)
+compile,source,_extra=extra,err=err
 
 return & end
 
@@ -26,54 +24,18 @@ return & end
 
 pro code::load,program,_ref_extra=extra
 
-p=prog_type(program,_extra=extra,code=code)
-
-if (p gt 0) && is_string(code) then *self.code=code
+p=prog_type(program,_extra=extra,code=source)
+if (p gt 0) && is_string(source) then *self.source=source
 
 return & end
 
 ;---------------------------------------------------------
-;-- inject source code into program
+;-- inject code into program source
 
-pro code::inject,source,line,err=err,_ref_extra=extra
+pro code::inject,code,err=err,_ref_extra=extra
 
-err=''
-code=self->getprop(/code,err=err)
-
-if is_blank(code) then begin
- err='No program loaded.'
- mprint,err,_extra=extra
- return
-endif
-
-if is_blank(source) then begin
- err='Injected source code must be non-blank string.'
- mprint,err,_extra=extra
- return
-endif
-
-if ~is_number(line) then begin
- err='Input line number must be numeric.'
- mprint,err,_extra=extra
- return
-endif
-
-np=n_elements(code)
-if abs(line) ge np then begin
- err='Line number exceeds program size.'
- mprint,err,_extra=extra
- return
-endif
-
-if n_elements(source) eq 1 then begin
- scode='"'+source+'"'
- scode='s=execute('+scode+')'
-endif else scode=source
-
-;-- insert code and compile new source code
-
-new_code=[code[0:line-1],scode,code[line:np-1]]
-compile,new_code,err=err,_extra=extra
+source=self->getprop(/source)
+inject,code,source,_extra=extra,/source
 
 return & end
 
@@ -83,9 +45,8 @@ return & end
 pro code::replace,old,new,err=err,_ref_extra=extra
 
 err=''
-
-code=self->getprop(/code,err=err)
-if is_blank(code) then begin
+source=self->getprop(/source,err=err)
+if is_blank(source) then begin
  err='No program loaded.'
  mprint,err,_extra=extra
  return
@@ -97,21 +58,21 @@ if ~scalar_string(old) || ~scalar_string(new) then begin
  return
 endif
 
-new_code=str_repv(code,old,new,/fold,count=count)
+new_source=str_repv(source,old,new,/fold,count=count)
 
 if count eq 0 then begin
  mprint,'Nothing to replace.',_extra=extra
  return
 endif
 
-compile,new_code,err=err,_extra=extra
+compile,new_source,err=err,_extra=extra
 
 return & end
 
 ;---------------------------------------------------------
 pro code::cleanup
 
-ptr_free,self.code
+ptr_free,self.source
          
 return
 end
@@ -120,6 +81,6 @@ end
 
 pro code__define                 
 
-void={code, code:ptr_new(), inherits gen}
+void={code, source:ptr_new(), inherits gen}
 
 return & end

@@ -11,24 +11,25 @@
 ;
 ; Inputs:     : CODE = string array with source code to inject
 ;               PROGRAM = name of program file to inject
-;               LINE = line number in program where to inject
-;              
+;      
 ; Outputs     : None
 ;
-; Keywords    : VERBOSE = set for verbose output
+; Keywords    : LINE = line number in program where to inject
+;               VERBOSE = set for verbose output
 ;               ERR = error string
+;               SOURCE = if set, input program is in code format
 ;                          
 ; History     : 8-Jun-2026, Zarro (Retired) - written
 ;               
 ; Contact     : dzarro@solar.stanford.edu
 ;-    
 
-pro inject,code,program,line,err=err,_extra=extra,source=source
+pro inject,code,program,line=line,err=err,_extra=extra,source=source
 
 ;-- error checks
 
 if is_blank(program) then begin
- err='Input program must be non-blank string.'
+ err='Input program source must be non-blank string.'
  mprint,err,_extra=extra
  return
 endif

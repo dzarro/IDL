@@ -168,7 +168,7 @@ w_basemain = widget_base (group=group, $
 					/column, $
 					title=title, $
 					/frame, space=10, modal = exist(group), xoffset=xoffset, yoffset=yoffset)
-if do_multi then instruct='(Use shift and control keys to select multiple items.)' else instruct=''
+if do_multi then instruct='(Use shift and/or control keys to select multiple items.)' else instruct=''
 tmp = widget_label (w_basemain, value=instruct)
 
 w_baserow = widget_base(w_basemain, /row, space=10)

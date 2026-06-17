@@ -115,18 +115,22 @@ for i=0,count-1 do begin
 
 ;-- make maps
 
+desc='IRIS'
+if have_tag(index,'obs_desc') then desc=index.obs_desc
+if have_tag(index,'crs_desc') then desc=index.crs_desc
+
  nimg=n_elements(index)
  sel=indgen(nimg)
  if nimg gt 1 then begin
-  id=index.obs_desc
-  sel=xsel_list_multi(id,cancel=cancel,/index)
+  id=desc
+  sel=xsel_list_multi(id,cancel=cancel,/index,/all)
   if cancel then continue
  endif
  
  nimg=n_elements(sel)
  for j=0,nimg-1 do begin
   jj=sel[j]
-  self->mk_map,index[jj],data[*,*,jj],k,_extra=extra,filename=dfile,id='IMG# '+trim2(jj)+' '+index[jj].obs_desc,/wcs
+  self->mk_map,index[jj],data[*,*,jj],k,_extra=extra,filename=dfile,id='IMG# '+trim2(jj)+' '+desc[jj],/wcs
   self->set,k,grid=30,/limb,/log
   self->colors,k
   k=k+1

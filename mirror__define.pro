@@ -116,7 +116,7 @@ err=''
 main=~stregex(get_caller(),'\:\:mirror',/fold,/bool) 
 if main then stime=anytim2tai(!stime)
 run=keyword_set(run)
-if ~run then self.err_flag=0b
+;if ~run then self.err_flag=0b
 
 directory_only=keyword_set(directory_only)
 
@@ -299,7 +299,8 @@ if ~directory_only then begin
  ;help,self.err_flag
  if run then begin
  ; if ~self->snap_have() || self.snap_skip then self->snap_save,_extra=extra
-  if ~self.err_flag then self->snap_save,_extra=extra
+ ; if ~self.err_flag then 
+  self->snap_save,_extra=extra
   self->delete_state,_extra=extra
  endif
  
@@ -986,7 +987,7 @@ for i=0,ocount-1 do begin
   self->log,err,_extra=extra,/error
  ; err='Unable to delete file: '+old
  ; self->log,err,_extra=extra,/error
-  self.err_flag=1b
+ ; self.err_flag=1b
  endelse
 endfor
  
@@ -1728,7 +1729,7 @@ for i=0,count-1 do begin
 
  if is_string(err) then begin
   self->log,err,_extra=extra,/error
-  self.err_flag=1b
+  ;self.err_flag=1b
  endif
 endfor
 
@@ -2132,7 +2133,7 @@ void={mirror, $
      no_deletes:0b,$
      force:0b,$
      no_snapshot:0b,$
-     err_flag:0b,$
+;    err_flag:0b,$
 ;    snap_skip:0b,$
      keep_directories:0b,$
      keep_links:0b,$

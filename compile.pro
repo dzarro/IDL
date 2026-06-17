@@ -3,13 +3,13 @@
 ;                  
 ; Name        : COMPILE
 ;               
-; Purpose     : Compile code in string array
+; Purpose     : Compile source in string array
 ;                             
 ; Category    : system utility 
 ;               
-; Syntax      : IDL> compile,code
+; Syntax      : IDL> compile,source
 ;
-; Inputs:     : CODE = string array with source code
+; Inputs:     : source = string array with source source
 ;              
 ; Outputs     : None
 ;
@@ -21,12 +21,12 @@
 ; Contact     : dzarro@solar.stanford.edu
 ;-    
 
-pro compile,code,err=err,_extra=extra,verbose=verbose
+pro compile,source,err=err,_extra=extra,verbose=verbose
 
 verbose=keyword_set(verbose)
 err=''
-if is_blank(code) then begin
- err='Input code must be non-blank string.'
+if is_blank(source) then begin
+ err='Input source must be non-blank string.'
  mprint,err,_extra=extra
  return
 endif
@@ -50,7 +50,7 @@ pro_dir=file_dirname(out_file)
 cd,pro_dir
 
 pro_name=file_basename(out_file,'.pro')
-out=[code,' ','pro '+pro_name,'return & end']
+out=[source,' ','pro '+pro_name,'return & end']
 ;if verbose then mprint,'Writing to - '+out_file
 wrt_ascii,out,out_file,/no_pad
 
