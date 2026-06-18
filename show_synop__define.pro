@@ -117,7 +117,7 @@ function show_synop::init,verbose=verbose,no_plotman=no_plotman,$
 forward_function vso_prep_check
 
 if ~allow_windows(err=err) then begin
- if is_string(err) then message,err,/info
+ if is_string(err) then mprint,err,_extra=extra
  return,0
 endif
 
@@ -237,20 +237,22 @@ tend=anytim2utc(tend,/vms)
 ;-- restore settings from last saved object
 ;   (catch any errors in case saved object has a problem)
 
-reset=0
 error=0
 catch,error
-if error ne 0 then  reset=1
-
-if reset then file_delete,info.config_file,/quiet
+if error ne 0 then begin
+ catch,/cancel
+ err=err_state()
+ mprint,err,_extra=extra
+ message,/reset
+endif
 
 xhour
-chk=loc_file(info.config_file,count=count)
+chk=file_test(info.config_file,/reg)
 verbose=self.verbose
-if count gt 0 then begin
- restore,file=chk[0]
+if chk then begin
+ restore,file=info.config_file
  if is_struct(props) then begin
-  message,'restoring configuration from - '+info.config_file,/info
+  mprint,'Restoring configuration from - '+info.config_file,_extra=extra
   self->setprop,_extra=props
   ldir=self->getprop(/ldir)
   self->setprop,ldir=fix_dir_name(ldir)
@@ -258,14 +260,12 @@ if count gt 0 then begin
  self->setprop,verbose=verbose
 endif
 
-catch,/cancel
-message,/reset
 self->setprop,down_prep=0b,up_prep=0b,prep_widg=0b
 
 ;-- use last saved times
 
 last_time=self->getprop(/last_time)
-if last_time and is_struct(props) then begin
+if last_time && is_struct(props) then begin
  tstart=props.tstart
  tend=props.tend
 endif
@@ -282,6 +282,7 @@ endif
 widget_control, info.wtimes, set_value=anytim2utc([tstart,tend],/vms)
 ;widget_control,info.tstart,set_value=anytim2utc(tstart,/vms)
 ;widget_control,info.tend,set_value=anytim2utc(tend,/vms)
+
 self->setprop,tstart=tstart,tend=tend
 
 ;-- last file selection
@@ -299,8 +300,9 @@ widget_control,info.sbuttons[sort_mode],/set_button
 ;-- update site name
 
 curr_site=self->getprop(/site)
+help,curr_site
 names=self->list_sites(abbr)
-chk=str_match(abbr,curr_site,count=count,found=found)
+chk=str_match(abbr,curr_site,count=count,found=found,/fold)
 if count gt 0 then widget_control,info.site_drop,set_droplist_select=found[0]
 
 self->dlist
@@ -498,7 +500,7 @@ end
   widget_control,info.timer,timer=1.
 
   widget_control,info.slist,get_uvalue=hold
-  sens=is_string(info.cur_sel) and is_string(hold)
+  sens=is_string(info.cur_sel) && is_string(hold)
   widget_control,info.srow,sensitive=sens
 
   sens=is_string(info.cur_fsel)
@@ -541,7 +543,7 @@ end
  
 ;-- check time inputs and search pattern
 
- if (bname eq 'search') or (bname eq 'reload') then begin
+ if (bname eq 'search') || (bname eq 'reload') then begin
 
 ;-- validate times
 
@@ -599,7 +601,7 @@ end
 
 ;-- show selected file details
 
- if xalive(info.tbase) and (event.id eq info.slist) then begin
+ if xalive(info.tbase) && (event.id eq info.slist) then begin
   if have_tag(event,'clicks') then begin
    if (event.clicks eq 1) then bname='details'
   endif
@@ -629,7 +631,7 @@ end
 
   cancel=0b
   self->rcopy,info.cur_sel,lfile,err=err,cancel=cancel
-  if is_string(err) and ~cancel then xack,err,group=info.main
+  if is_string(err) && ~cancel then xack,err,group=info.main
   
   ;if is_string(lfile) then begin
   ; clobber=self->getprop(/clobber)
@@ -643,7 +645,7 @@ end
   self->dlist
  endif
 
- if (bname eq 'change') or (bname eq 'directory') then begin
+ if (bname eq 'change') || (bname eq 'directory') then begin
   old_dir=self->getprop(/ldir)
   if bname eq 'change' then $
    new_dir=dialog_pickfile(/directory,/must_exist,dialog_parent=event.top,path=old_dir) else $
@@ -701,7 +703,7 @@ end
   endif
  endif
 
- if (event.id eq info.flist) and have_tag(event,'clicks') then $
+ if (event.id eq info.flist) && have_tag(event,'clicks') then $
   if (event.clicks eq 2) then bname='plot'
 
 ;-- read header only
@@ -715,7 +717,7 @@ end
 
   header=''
   mrd_head,file_id,header,err=err
-  if is_string(err) or is_blank(header) then begin
+  if is_string(err) || is_blank(header) then begin
    xack,err,group=info.main
    return
   endif
@@ -779,7 +781,7 @@ end
 
     if self->getprop(/up_prep) then begin
      self->vso_prep,data,file_id,prepped_file,status=status,cancel=cancel,err=err
-     if cancel or is_string(err) then continue
+     if cancel || is_string(err) then continue
      if status then begin
       rfile=prepped_file
       info=rep_tag_value(info,rfile,'cur_fsel')
@@ -800,7 +802,7 @@ end
      xack,err,group=info.main
      continue
     endif
-   endif else message,'Re-using object from last read.',/info
+   endif else mprint,'Re-using object from last read.',_extra=extra
 
 ;-- if using PLOTMAN, then disable channel selection options
 
@@ -967,7 +969,7 @@ endif else begin
      widget_control, info.flist, set_list_select=ind
      info=rep_tag_value(info,files[ind],'cur_fsel')
      self->setprop,info=info
-    endif else message, 'No files match search string.', /cont
+    endif else mprint, 'No files match search string.',_extra=extra
   endif
 endelse
 
@@ -1038,7 +1040,7 @@ endif
 
 self->list,files,sizes=sizes,times=times,count=count,cats=cats,stimes=stimes,err=err,_extra=extra
 
-if is_string(err) then message,err,/info
+if is_string(err) then mprint,err,_extra=extra
 self->setprop,cache=old_cache
 self->setprop,round=old_round
 
@@ -1136,7 +1138,7 @@ props=rep_tag_value(props,info.cur_fsel,'cur_fsel')
 props=rep_tag_value(props,self->getprop(/ldir),'ldir')
 self->fbreak,info.config_file,fdir
 if write_dir(fdir,/quiet) then begin
- message,'saving configuration to - '+info.config_file,/info
+ mprint,'Saving configuration to - '+info.config_file,_extra=extra
  save,file=info.config_file,props
 endif
 
@@ -1209,7 +1211,7 @@ for i=0,rcount-1 do begin
  if down_prep then begin
   do_prep=1b
   nfile=concat_dir(ldir,'prepped_'+file_basename(rfiles[i]))
-  if ~clobber and file_test(nfile) then begin
+  if ~clobber && file_test(nfile) then begin
    xtext,'Prepped file: '+nfile+' already exists.',/center,/just_reg,wait=2
    do_prep=0b & status=2 & do_down=0b
   endif
@@ -1247,7 +1249,7 @@ for i=0,rcount-1 do begin
  endif
  
  if is_string(err) then status=0
- if ~cancel and (status gt 0) then tfiles=append_arr(tfiles,nfile,/no_copy)
+ if ~cancel && (status gt 0) then tfiles=append_arr(tfiles,nfile,/no_copy)
 endfor                                                                                       
                                                                                              
 count=n_elements(tfiles)                                                                     
@@ -1477,7 +1479,7 @@ catch,error
 if error ne 0 then begin
  catch,/cancel
  err=err_state()
- if is_string(err) then message,err,/info
+ if is_string(err) then mprint,err,_extra=extra
  message,/reset
  return
 endif
@@ -1554,7 +1556,7 @@ case bname of
    type='Search Sub-interval', /widget
   end
 
- else: message,'No option selected',/info
+ else: mprint,'No option selected',_extra=extra
 endcase
 
 return & end

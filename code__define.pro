@@ -11,11 +11,10 @@ end
 ;------------------------------------------------------
 ;--  compile program in memory
 
-pro code::compile,_ref_extra=extra,err=err
+pro code::compile,_ref_extra=extra
 
-err=''
 source=self->getprop(/source)
-compile,source,_extra=extra,err=err
+compile,source,_extra=extra
 
 return & end
 

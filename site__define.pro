@@ -61,6 +61,8 @@ err=''
 
 ;-- defaults:
 
+self.ostart=-1d
+self.oend=-1d
 self.intervals=ptr_new(/all)
 tstart=anytim2utc(!stime)
 tstart.time=0
@@ -380,6 +382,7 @@ tstart=self->getprop(/tstart)
 tend=self->getprop(/tend)
 round=self->getprop(/round)
 if round then tstart=round_time(tstart)
+mprint,anytim2utc([tstart,tend],/vms)
 list_cache,cache_id,tstart,tend,data,_extra=extra
 
 return & end
@@ -403,7 +406,7 @@ search=1b
 if cache then begin
  self->list_cache,data,within=within,count=count,_extra=extra
  if within then search=0b
- if ~search then mprint,'Restoring from last cached search...'
+ if ~search then mprint,'Restoring from last cached search...',_extra=extra
 endif else self->list_cache,/delete
 
 ;-- search if cache is off || outside last search time range
@@ -422,7 +425,7 @@ if search && ~keyword_set(no_search) then begin
   data.stimes=temporary(ostimes)
   data.times=temporary(otimes)
   if cache then begin
-   mprint,'Saving last search to cache...' 
+   mprint,'Saving last search to cache...' ,_extra=extra
    self->list_cache,data,/set
    endif
  endif
@@ -464,11 +467,33 @@ return,parse_time(file_basename(input),_extra=extra,delim=telim)
 
 end
 
+;------------------------------------------------------------------------------
+
+pro site::save,tstart,tend
+
+if valid_time(tstart) then self.ostart=tstart
+if valid_time(tend) then self.oend=tend
+
+return & end
+
+;------------------------------------------------------------------------------
+
+pro site::restore,tstart,tend
+
+if valid_time(self.ostart) then tstart=self.ostart
+if valid_time(self.oend) then tend=self.oend
+self->setprop,tstart=tstart,tend=tend
+
+return & end
+
+
 ;--------------------------------------------------------------------------------
 function site::search,tstart,tend,_ref_extra=extra,count=count,$
                    times=times,type=type
 
 times=-1 & count=0 & type=''
+
+mprint,get_caller()
 
 rhost=self->getprop(/rhost)
 password=self->getprop(/password)
@@ -476,7 +501,9 @@ username=self->getprop(/username)
 round=self->getprop(/round)
 
 nearest=valid_time(tstart) && ~valid_time(tend)
+self->save,tstart,tend
 dstart=get_def_times(tstart,tend,dend=dend,_extra=extra,/tai)
+
 self->setprop,tstart=dstart,tend=dend
 sdirs=self->get_sdir()
 url=rhost+self->getprop(/topdir)+'/'+sdirs+'/'
@@ -490,10 +517,10 @@ for i=0,n_elements(sdirs)-1 do begin
  slist=[temporary(slist),temporary(out)]
 endfor
 
-if cancel then begin
- xkill,wbase
- mprint,'Cancelled.'
-endif 
+;if cancel then begin
+; xkill,wbase
+; mprint,'Cancelled.'
+;endif 
 
 slist=strtrim(slist,2)
 fext=self->getprop(/ext)
@@ -522,6 +549,7 @@ endif else chk=where(slist ne '',count)
 
 if count eq 0 then begin
  mprint,'No files found.'
+ self->restore,tstart,tend
  return,''
 endif
 
@@ -537,6 +565,7 @@ endif
 
 if count eq 0 then begin
  mprint,'No files found.'
+ self->restore,tstart,tend
  return,''
 endif
 if count lt n_elements(slist) then slist=slist[chk]
@@ -547,6 +576,7 @@ chk=where((stimes ge dstart) and (stimes lt dend), count)
 
 if count eq 0 then begin
  mprint,'No files found.'
+ self->restore,tstart,tend
  return,''
 endif
 
@@ -570,6 +600,7 @@ if nearest && (count gt 1) then begin
  count=1
 endif
 
+self->restore,tstart,tend
 return,slist
 
 end
@@ -597,7 +628,7 @@ pro site__define
 ; e.g. fileyymmdd_hhmmss...)
 ; dtype: optional descriptor for file data type (e.g. Coronagraph)
 
-temp={site,site:'',rhost:'',topdir:'',ext:'',ftype:'',tstart:0d,tend:0d,$
+temp={site,site:'',rhost:'',topdir:'',ext:'',ftype:'',tstart:0d,tend:0d,ostart:0d,oend:0d, $
       intervals:ptr_new(),password:'',username:'',$
       cache:0b,org:'',full:0b,month_name:0b,suffix:'',round:0b,dtype:'',$
       last_time:1b,delim:'',regex:'',telim:'',inherits gen}
