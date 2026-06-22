@@ -47,8 +47,13 @@ if ~is_number(line) then begin
 endif
 
 if ~keyword_set(source) then begin
- p=prog_type(program,prog_file=pfile,err=err,_extra=extra)
- if (p eq 0) || is_string(err) then return
+ chk=have_proc(program,out=pfile,err=err,/init)
+; p=prog_type(program,prog_file=pfile,err=err,_extra=extra)
+;if (p eq 0) || is_string(err) then return
+ if is_string(err) then begin
+  mprint,err,_extra=extra
+  return
+ endif
  lines=rd_ascii(pfile)
 endif else lines=program
  

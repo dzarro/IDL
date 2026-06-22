@@ -69,7 +69,7 @@ tstart.time=0
 tend=tstart
 tend.mjd=tend.mjd+1
 org='day'
-self->setprop,tstart=tstart,tend=tend,org=org,_extra=extra,err=err
+self->setprop,tstart=tstart,tend=tend,org=org,_extra=extra,err=err,/cache
 success=err eq ''
 return,success
 
@@ -402,6 +402,7 @@ tstart=self->getprop(/tstart)
 tend=self->getprop(/tend)
 round=self->getprop(/round)
 cache=self->getprop(/cache)
+
 search=1b
 if cache then begin
  self->list_cache,data,within=within,count=count,_extra=extra
@@ -505,6 +506,18 @@ self->save,tstart,tend
 dstart=get_def_times(tstart,tend,dend=dend,_extra=extra,/tai)
 
 self->setprop,tstart=dstart,tend=dend
+
+error=0
+catch,error
+if error ne 0 then begin
+ catch,/cancel
+ err=err_state()
+ mprint,err,_extra=extra
+ message,/reset
+ self->restore,tstart,tend
+ return,''
+endif
+
 sdirs=self->get_sdir()
 url=rhost+self->getprop(/topdir)+'/'+sdirs+'/'
 suffix=self->getprop(/suffix)
