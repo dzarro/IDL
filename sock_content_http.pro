@@ -48,7 +48,7 @@ pro sock_content_http,response,type=type,size=bsize,date=date,$
 
 if is_blank(response) then begin   
  type='' & date='' & bsize=0l & disposition='' & location='' & code=0L
- chunked=0b & accept='' & content_location='' & encoding='' & resp=''
+ chunked=0b & accept='' & content_location='' & encoding='' & resp='' 
  return
 endif
 
@@ -109,7 +109,7 @@ if arg_present(location) then begin
  if count gt 0 then location=url_fix(strtrim(redir[1,chk[0]],2))
 endif else location=''
 
-;-- Content Location
+;-- Content Location & TYPE
 
 if arg_present(content_location) then begin
  content_location=''
@@ -117,6 +117,7 @@ if arg_present(content_location) then begin
  chk=where(redir[1,*] ne '',count)
  if count gt 0 then content_location=strtrim(redir[1,chk[0]],2)
 endif else content_location=''
+
 
 ;-- status code
 

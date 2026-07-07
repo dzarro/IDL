@@ -167,7 +167,8 @@ checkvar, title, 'Selection Widget'
 w_basemain = widget_base (group=group, $
 					/column, $
 					title=title, $
-					/frame, space=10, modal = exist(group), xoffset=xoffset, yoffset=yoffset)
+					/frame, space=10, modal=xalive(group), xoffset=xoffset, yoffset=yoffset)
+					
 if do_multi then instruct='(Use shift and/or control keys to select multiple items.)' else instruct=''
 tmp = widget_label (w_basemain, value=instruct)
 
@@ -204,9 +205,9 @@ endif
 xrealize,w_basemain,group=group,/screen,_extra=extra
 ;widget_control, w_basemain, /realize
 
-widget_control, w_basemain, set_uvalue=state
+widget_control, w_basemain, set_uvalue=state,/modal
 
-xmanager, 'xsel_list_multi', w_basemain,/modal;, /no_block
+xmanager, 'xsel_list_multi', w_basemain, /modal ; /no_block
 
 item_sel = *state.ptr
 n2_item_sel = *state.n2_ptr

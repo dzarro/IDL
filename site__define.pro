@@ -80,7 +80,7 @@ end
 pro site::cleanup
 
 ptr_free,self.intervals
-dprint,'% SITE::CLEANUP'
+mprint,'Cleaning...'
 
 return & end
 

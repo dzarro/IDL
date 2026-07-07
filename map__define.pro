@@ -835,6 +835,7 @@ pro map::plot,k,_extra=extra,surface=surface,shade_surf=shade_surf,$
 
   status=0
   error=0
+ 
   count=self->get(/count)
   if is_number(k) then ks = 0 > k[0] < (count-1)
   if (n_params() eq 0) then ks=0

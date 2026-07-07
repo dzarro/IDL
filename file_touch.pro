@@ -113,12 +113,14 @@ if ~windows then begin
 endif
 
 if valid_time(time) then begin
- dtime=anytim(time,/ext)
- stime=trim(dtime[6])+ string(dtime[5],'(i2.2)')+$
-                       string(dtime[4],'(i2.2)')+$
-                       string(dtime[0],'(i2.2)')+$
-                       string(dtime[1],'(i2.2)')+'.'+$
-                       string(dtime[2],'(i2.2)')
+				   
+ dtime=anytim2utc(time,/ext)					   
+ stime=trim(dtime.year)+string(dtime.month,'(i2.2)')+$
+                       string(dtime.day,'(i2.2)')+$
+                       string(dtime.hour,'(i2.2)')+$
+                       string(dtime.minute,'(i2.2)')+'.'+$
+                       string(dtime.second,'(i2.2)')
+					   
  cmd=cmd+' '+flag+' -t '+stime+' '+dfile
 endif else cmd=cmd+' '+flag+' -r '+ftime+' '+dfile
 
@@ -134,13 +136,13 @@ endif
 
 dst=~keyword_set(no_daylight_savings)
 if windows && dst then begin 
- ntime=anytim(file_time(ofile))
- if valid_time(time) then tref=anytim(time) else tref=anytim(file_time(time))
+ ntime=anytim2tai(file_time(ofile))
+ if valid_time(time) then tref=anytim2tai(time) else tref=anytim2tai(file_time(time))
  diff=float(nint(ntime-tref))
  if diff ne 0. then begin
   mprint,'Applying daylight saving correction.',_extra=extra
   dprint,'%diff ',diff
-  ctime=anytim(ntime-2*diff,/vms)
+  ctime=anytim2utc(ntime-2*diff,/vms)
   file_touch,ofile,ctime,access_only=access_only, modification_only=modification_only,$
    output=output,_extra=extra,/no_daylight_savings,err=err
  endif
