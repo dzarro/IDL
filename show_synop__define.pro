@@ -1024,10 +1024,9 @@ if ~keyword_set(no_check) then begin
 ;-- check if site requires time rounding or caching 
 
  sobj=obj_new(site)
-
  if have_method(sobj,'getprop') then begin
-  no_cache=fix(sobj->getprop(/no_cache))
-  if no_cache eq 1 then self->setprop,cache=0
+  cache=sobj->getprop(/cache)
+  self->setprop,cache=cache
  endif
 
  if obj_isa(sobj,'site') then begin

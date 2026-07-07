@@ -124,6 +124,7 @@ for i=0,nfiles-1 do begin
 
 ;-- check if doing all
 
+
  if do_all then extension=extensions
 
 ;-- check if selecting
@@ -146,10 +147,10 @@ for i=0,nfiles-1 do begin
 
   if ~nodata && (is_string(terr) || (ndim le 1) || (ndim gt 3) || is_struct(data)) then begin
    if is_blank(terr) then terr='Warning - FITS file contains a non-standard image.'
-;   mprint,terr,/info
+   mprint,terr,_extra=extra
    continue
   endif
-
+  
   if nodata then continue
   nindex=n_elements(index)
   for j=0,nindex-1 do begin
@@ -322,7 +323,7 @@ pro fits::decompress,file,dfile,_ref_extra=extra,err=err,status=status
 err='' & status=0b
 if is_string(file) then dfile=file else dfile=''
 if ~is_compressed(file) && ~is_rice_comp(file) then return
-out_dir=session_dir('decompress')
+out_dir=session_dir('.decompress',/user)
 
 ;-- check if regular-compressed
 
@@ -372,7 +373,7 @@ local_file=strarr(nf)
 ;-- create temp directory for download
 
 if is_url(file,/scheme) then begin
- if ~write_dir(out_dir,/quiet) then out_dir=session_dir('download')
+ if ~write_dir(out_dir,/quiet) then out_dir=session_dir('download',/user)
 endif
 
 for i=0,nf-1 do begin
