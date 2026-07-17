@@ -47,7 +47,7 @@ endif
 
 mk_dir,sdir,/a_write,/a_read,_extra=extra,err=err
 
-if is_string(err) then return,top
+if is_string(err) then return,''
 
 return,sdir
 

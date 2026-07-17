@@ -1,34 +1,47 @@
-function valid_dir,dir,create=create,err=err,path=path,_extra=extra
+;+
+; Project     : VSO
+;
+; Name        : VALID_DIR
+;
+; Purpose     : Validate directory exists
+;
+; Category    : utility system
+;
+; Inputs      : FILE = File to validate
+;
+; Outputs     : None
+;
+; Keywords    : PATH = full path to directory
+;               ERR = error message
+;
+; History     : 25-Jun-2026,Zarro (Retired)
+;
+; Contact     : DZARRO@SOLAR.STANFORD.EDU
+;-
+
+function valid_dir,dir,err=err,path=path,_extra=extra
 
 err=''
 create=keyword_set(create)
 path=''
 
 if is_blank(dir) then begin
- err='Input path must be non-blank string.'
+ err='Input directory must be non-blank string.'
  mprint,err,_extra=extra
  return,0b
 endif
 
 dname=strtrim(dir[0])
-path=full_path(dname,_extra=extra)
-if file_test(path,/directory) then return,1b
+dname=full_path(dname,_extra=extra)
 
-if create then begin
- mk_dir,path,err=err,_extra=extra
- if is_blank(err) then return,1b
-endif 
+if ~file_test(dname,/directory) then begin
+ err='Input directory not found.'
+ mprint,err,_extra=extra
+ return,0b
+endif
 
-path=''
+path=dname
 
-return,0b
-
-;if ~file_test(path,/directory) then begin
-;err='Input path not found - '+path+' (Need to create).'
-; mprint,err,_extra=extra
-;return,0b
-;endif
-
-;return,1b
+return,1b
 
 end

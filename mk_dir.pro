@@ -46,33 +46,24 @@ for i=0,ndir-1 do begin
  endif
 
  dname=strtrim(dir[i],2)
- 
- ;dpath=chklog(dir[i],/pre)
- ;if is_blank(dpath) then continue
- 
- if valid_dir(dname,path=dpath) then path[i]=dpath else begin
- 
- dpath=full_path(dname)
- 
- ;odir=file_dirname(opath)
- ;if ~file_test(odir,/write) then begin
- ; err='No write access to - '+odir
- ; mprint,err,_extra=extra
- ;continue
- ;endif
- 
-  if v54 then file_mkdir,dpath,_extra=extra else espawn,'mkdir '+dpath,/noshell,_extra=extra
+ dname=full_path(dname)
 
-  if ~file_test(dpath,/dir) then begin
-   err='Failed to create - '+dpath
-   mprint,err,_extra=extra
-   continue
-  endif
+ if valid_dir(dname) then begin
+  path[i]=dname 
+  continue
+ endif
  
-  if verbose then mprint,'Successfully created - '+dpath,_extra=extra
-  if is_struct(extra) then chmod,dpath,_extra=extra
-  path[i]=dpath
- endelse
+ if v54 then file_mkdir,dname,_extra=extra else espawn,'mkdir '+dname,/noshell,_extra=extra
+
+ if ~file_test(dname,/dir) then begin
+  err='Failed to create - '+dname
+  mprint,err,_extra=extra
+  continue
+ endif
+ 
+ if verbose then mprint,'Successfully created - '+dname,_extra=extra
+ if is_struct(extra) then chmod,dname,_extra=extra
+ path[i]=dname
  
 endfor
 

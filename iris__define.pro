@@ -62,23 +62,95 @@ return,files
 
 end
 
-;----------------------------------------------------------------
+;-----------------------------------------------------------------------
+
+function iris::select,index,cancel=cancel,desc=desc
+
+cancel=0b & desc='IRIS'
+if ~is_struct(index) then return,-1
+nimg=n_elements(index)
+if nimg eq 1 then return,0
+if have_tag(index,'obs_desc') then desc=index.obs_desc
+if have_tag(index,'crs_desc') then desc=index.crs_desc
+desc=index.date_obs+' - '+desc
+sel=xsel_list_multi(desc,cancel=cancel,/index,/all)
+if cancel then return,-1
+
+desc=desc[sel]
+return,sel
+
+end
+
+;-----------------------------------------------------------------------
+
+pro iris::read_raw,file,index,data,_ref_extra=extra
+
+mreadfits,file,index,data,_extra=extra 
+if ~is_struct(index) then return
+sel=self->select(index,cancel=cancel,_extra=extra)
+if cancel then begin
+ index=-1 & return
+endif
+
+nimg=n_elements(index)
+if n_elements(sel) lt nimg then begin
+ index=index[sel]
+ data=data[*,*,sel]
+endif
+
+return & end
+
+;-------------------------------------------------------------------------
+  
+pro iris::read_level2,file,index,data,_ref_extra=extra
+
+read_iris_l2,file,index,/nodata
+if ~is_struct(index) then return
+sel=self->select(index,cancel=cancel,_extra=extra)
+if cancel then begin
+ index=-1 & return
+endif
+
+read_iris_l2,file,index,data,/noshell,/use_shared,/uncomp_delete,imagen=sel,_extra=extra
+
+return & end
+
+;-----------------------------------------------------------------------
+
+pro iris::read_leve11,file,index,data,_ref_extra=extra
+
+read_iris,file,index,data,_extra=extra
+
+if ~is_struct(index) then return
+sel=self->select(index,cancel=cancel,_extra=extra)
+if cancel then begin
+ index=-1 & return
+endif
+
+nimg=n_elements(index)
+if n_elements(sel) lt nimg then begin
+ index=index[sel]
+ data=data[*,*,sel]
+endif
+
+return & end
+
+;-----------------------------------------------------------------------
 pro iris::read,file,index,data,_ref_extra=extra,err=err,roll_correct=roll_correct,$
-                    no_prep=no_prep,count=count
+                   count=count
 
 err=''
 delvarx,index,data
 self->getfile,file,local_file=rfile,err=err,_extra=extra,count=count
 if (count eq 0) then return
 
-do_prep=~keyword_set(no_prep)
 self->empty
 have_iris_path=self->have_path(_extra=extra)
 
 k=0
 for i=0,count-1 do begin
- err='' & dfile=rfile[i]
 
+ err='' & dfile=rfile[i]
  if ~self->is_valid(dfile,prepped=prepped,err=err) then begin
   mprint,err
   continue
@@ -86,20 +158,21 @@ for i=0,count-1 do begin
 
 ;-- read file
 
- if ~have_iris_path then mreadfits,dfile,index,data,_extra=extra else begin
-  if prepped then reader='read_iris_l2' else reader='read_iris'
-  call_procedure,reader,dfile,index,data,/noshell,/use_shared,/uncomp_delete,_extra=extra
- endelse
+ case 1 of
+  ~have_iris_path: self->read_raw,dfile,index,data,_extra=extra,desc=desc
+  prepped: self->read_level2,dfile,index,data,_extra=extra,desc=desc
+  else: self->read_leve11,dfile,index,data,_extra=extra,desc=desc
+ endcase
 
  if ~is_struct(index) then begin
   err='Error reading - '+dfile
   mprint,err,_extra=extra
   continue
  endif
-
+ 
 ;-- prep file
 
- if do_prep && ~prepped then begin
+ if ~prepped then begin
   if have_iris_path then begin
    iris_prep,index,data,pindex,pdata
    if is_struct(pindex) then begin
@@ -115,22 +188,10 @@ for i=0,count-1 do begin
 
 ;-- make maps
 
-desc='IRIS'
-if have_tag(index,'obs_desc') then desc=index.obs_desc
-if have_tag(index,'crs_desc') then desc=index.crs_desc
 
  nimg=n_elements(index)
- sel=indgen(nimg)
- if nimg gt 1 then begin
-  id=desc
-  sel=xsel_list_multi(id,cancel=cancel,/index,/all)
-  if cancel then continue
- endif
- 
- nimg=n_elements(sel)
  for j=0,nimg-1 do begin
-  jj=sel[j]
-  self->mk_map,index[jj],data[*,*,jj],k,_extra=extra,filename=dfile,id='IMG# '+trim2(jj)+' '+desc[jj],/wcs
+  self->mk_map,index[j],data[*,*,j],k,_extra=extra,filename=dfile,id='IMG# '+trim2(j)+' '+desc[j],/wcs
   self->set,k,grid=30,/limb,/log
   self->colors,k
   k=k+1

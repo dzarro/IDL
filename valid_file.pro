@@ -1,4 +1,23 @@
-
+;+
+; Project     : VSO
+;
+; Name        : VALID_FILE
+;
+; Purpose     : Validate file exists
+;
+; Category    : utility system
+;
+; Inputs      : FILE = File to validate
+;
+; Outputs     : None
+;
+; Keywords    : PATH = full path to file
+;               ERR = error message
+;
+; History     : 25-Jun-2026,Zarro (Retired)
+;
+; Contact     : DZARRO@SOLAR.STANFORD.EDU
+;-
 
 function valid_file,file,err=err,_extra=extra,path=path
 
@@ -20,7 +39,7 @@ if ~file_test(dname,/regular) then begin
  return,0b
 endif
 
-path=file_dirname(dname)
+path=dname
 
 return,1b
 
