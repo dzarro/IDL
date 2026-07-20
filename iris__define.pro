@@ -85,7 +85,8 @@ end
 
 pro iris::read_raw,file,index,data,_ref_extra=extra
 
-mreadfits,file,index,data,_extra=extra 
+mreadfits,file,index,/nodata
+
 if ~is_struct(index) then return
 sel=self->select(index,cancel=cancel,_extra=extra)
 if cancel then begin
@@ -93,10 +94,19 @@ if cancel then begin
 endif
 
 nimg=n_elements(index)
-if n_elements(sel) lt nimg then begin
- index=index[sel]
- data=data[*,*,sel]
+if n_elements(sel) eq nimg then begin
+ mreadfits,file,index,data,_extra=extra
+ return
 endif
+ 
+index=index[sel]
+if n_elements(sel) eq 1 then begin
+ range=[sel[0],sel[0]]
+ data=mrdfits(file,range=range,_extra=extra,/fscale)
+endif else begin
+ rows=sel
+ data=mrdfits(file,rows=rows,_extra=extra,/fscale)
+endelse
 
 return & end
 
@@ -137,7 +147,7 @@ return & end
 
 ;-----------------------------------------------------------------------
 pro iris::read,file,index,data,_ref_extra=extra,err=err,roll_correct=roll_correct,$
-                   count=count
+                   count=count,raw=raw
 
 err=''
 delvarx,index,data
@@ -159,7 +169,7 @@ for i=0,count-1 do begin
 ;-- read file
 
  case 1 of
-  ~have_iris_path: self->read_raw,dfile,index,data,_extra=extra,desc=desc
+  ~have_iris_path || keyword_set(raw) : self->read_raw,dfile,index,data,_extra=extra,desc=desc
   prepped: self->read_level2,dfile,index,data,_extra=extra,desc=desc
   else: self->read_leve11,dfile,index,data,_extra=extra,desc=desc
  endcase
@@ -187,7 +197,6 @@ for i=0,count-1 do begin
  endif
 
 ;-- make maps
-
 
  nimg=n_elements(index)
  for j=0,nimg-1 do begin
@@ -238,8 +247,8 @@ for i=0,n_ext-1 do begin
  if is_string(err) then continue
  if is_string(header) then begin
   s=fitshead2struct(header)
-;  if have_tag(s,'origin') then if stregex(s.origin,'IRIS',/bool,/fold) then valid=1b
-  if have_tag(s,'telescop') then if stregex(s.telescop,'IRIS',/bool,/fold) then valid=1b
+  if have_tag(s,'origin') then if stregex(s.origin,'IRIS',/bool,/fold) then valid=1b
+  if ~valid then if have_tag(s,'telescop') then if stregex(s.telescop,'IRIS',/bool,/fold) then valid=1b
   if valid then begin
    prepped=self->is_prepped(s)
    return,valid

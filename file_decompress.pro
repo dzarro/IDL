@@ -15,7 +15,7 @@
 ; Keywords    : ERR = error string
 ;               OUT_DIR = output directory [def = current]
 ;               LOCAL_FILE = name of decompressed file
-;               NO_CACHE = skip checking last decompressed file
+;               NO_CACHE/CLOBBER = skip checking last decompressed file
 ;
 ; History     : January 31, 2016, Zarro (ADNET) - written
 ;               July 2, 2026, Zarro (Retired) - added support for decompressing .Z files on Windows
@@ -24,7 +24,7 @@
 ;-
 
 pro file_decompress,file,err=err,_ref_extra=extra,verbose=verbose,$
-               local_file=local_file,out_dir=out_dir,no_cache=no_cache
+               local_file=local_file,out_dir=out_dir,no_cache=no_cache,clobber=clobber
 
 local_file=''
 verbose=keyword_set(verbose)
@@ -46,7 +46,9 @@ local_file=concat_dir(dpath,file_basename(dfile))
 pos=strpos(local_file,'.',/reverse_search)
 local_file=strmid(local_file,0,pos)
 
-if ~keyword_set(no_cache) then begin
+no_cache=keyword_set(no_cache)
+if keyword_set(clobber) || (file_age(local_file,/days) gt 1.) then no_cache=1b
+if ~no_cache then begin
  if file_test(local_file,/regular) then begin
   if verbose then mprint,'File already compressed - '+local_file,_extra=extra
   return
