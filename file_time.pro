@@ -24,7 +24,7 @@
 ;                - added FILE_MODTIME
 ;               6-May-2020, Zarro (ADNET)
 ;                - corrected bug with converting to UTC when using TAI
-;               16-Nov-2025, Zarro (Consultant/Retired) - added support for environment variables in file name    
+;               16-Nov-2025, Zarro (Retired) - added support for environment variables in file name    
 ;
 ; Contact     : dzarro@solar.stanford.edu
 ;-    
@@ -50,14 +50,11 @@ creation=keyword_set(creation)
 access=keyword_set(access)
 
 if access || creation then begin
- stc=file_info(dfile)
- if access then dtime=stc.atime else dtime=stc.ctime
+ if access then dtime=info.atime else dtime=info.ctime
 endif else begin
- if since_version('8.5.1') then dtime=file_modtime(dfile) else begin
-  stc=file_info(dfile)
-  dtime=stc.mtime
- endelse
+ if since_version('8.5.1') then dtime=file_modtime(dfile) else dtime=info.mtime
 endelse 
+
 time=systim(0,dtime,utc=utc)
 
 ;-- convert to TAI

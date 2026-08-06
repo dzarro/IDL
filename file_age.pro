@@ -14,7 +14,7 @@
 ; Keywords    : ERR = error message
 ;               DAYS = set for age in days
 ;
-; History     : 20-Jul-2026,Zarro (Retired)
+; History     : 20-Jul-2026, Zarro (Retired) - written
 ;
 ; Contact     : DZARRO@SOLAR.STANFORD.EDU
 ;-
@@ -29,7 +29,7 @@ ftime=file_time(path,/tai,err=err)
 
 if is_string(err) then return,-1.d
 
-ctime=anytim2tai(systim())
+ctime=anytim2tai(!stime)
 
 age=ctime-ftime
 

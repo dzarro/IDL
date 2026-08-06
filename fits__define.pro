@@ -124,7 +124,6 @@ for i=0,nfiles-1 do begin
 
 ;-- check if doing all
 
-
  if do_all then extension=extensions
 
 ;-- check if selecting
