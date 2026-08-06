@@ -28,9 +28,9 @@ pro file_decompress,file,err=err,_ref_extra=extra,verbose=verbose,$
 
 local_file=''
 verbose=keyword_set(verbose)
+clobber=keyword_set(clobber) || keyword_set(no_cache)
 
 if ~valid_file(file,err=err) then return
-
 dfile=full_path(file)
 if ~is_compressed(dfile) then begin
  err='Input file not compressed.'
@@ -39,20 +39,16 @@ if ~is_compressed(dfile) then begin
 endif
 
 if is_string(out_dir) then dpath=full_path(out_dir) else dpath=file_dirname(dfile)
-
 if ~valid_dir(dpath,err=err,/create) then return
 
 local_file=concat_dir(dpath,file_basename(dfile))
 pos=strpos(local_file,'.',/reverse_search)
 local_file=strmid(local_file,0,pos)
+have_file=file_test(local_file,/regular)
 
-no_cache=keyword_set(no_cache)
-if keyword_set(clobber) || (file_age(local_file,/days) gt 1.) then no_cache=1b
-if ~no_cache then begin
- if file_test(local_file,/regular) then begin
-  if verbose then mprint,'File already compressed - '+local_file,_extra=extra
-  return
- endif
+if have_file && (file_age(local_file,/days) lt 1.) && ~clobber then begin
+ if verbose then mprint,'File already compressed - '+local_file,_extra=extra
+ return
 endif
 
 case 1 of
@@ -69,7 +65,9 @@ if ~file_test(local_file,/regular) then begin
  return
 endif
  
+
 file_chmod,local_file,/a_read,/a_write
+file_touch,local_file
 
 if verbose then mprint,'Decompressed file - '+local_file,_extra=extra
 

@@ -14,7 +14,7 @@
 ; Keywords    : PATH = full path to directory
 ;               ERR = error message
 ;
-; History     : 25-Jun-2026,Zarro (Retired)
+; History     : 25-Jun-2026, Zarro (Retired) - written
 ;
 ; Contact     : DZARRO@SOLAR.STANFORD.EDU
 ;-

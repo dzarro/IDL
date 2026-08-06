@@ -1,3 +1,24 @@
+;+
+; Project     : VSO
+;
+; Name        : SAVE2
+;
+; Purpose     : Wrapper around IDl SAVE that supports excluding programs/functions
+;
+; Category    : utility system
+;
+; Inputs      : P0, P1,... P10 = arguments to SAVE
+;
+; Outputs     : None
+;
+; Keywords    : EXCLUDE = program/function names to exclude
+;               ROUTINES = program/function names to include
+;
+; History     : 20-Jul-2026, Zarro (Retired) - written
+;
+; Contact     : DZARRO@SOLAR.STANFORD.EDU
+;-
+
 pro save2,p0,p1,p2,p3,p4,p5,p6,p7,p8,p9,p10,_extra=extra,exclude=exclude,routines=routines
 
 if is_string(exclude) then begin
@@ -17,5 +38,5 @@ endfor
 
 s=execute(save_cmd)
 
-;mprint,save_cmd
+mprint,save_cmd
 return & end

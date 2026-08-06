@@ -89,18 +89,12 @@ endif
 ;-- check all possible Windows TOUCH executable locations
 
 if windows then begin
- repeat begin
-  cmd=local_name('$SSW/gen/exe/windows/touch.exe')
-  if file_test(cmd,/reg) then break
-  cmd=concat_dir(get_temp_dir(),'touch.exe')
-  if file_test(cmd,/reg) then break
-  sock_get,ssw_server()+'/solarsoft/gen/exe/windows/touch.exe',out_dir=get_temp_dir(),local=cmd,/no_update,/no_check
-  if file_test(cmd,/reg) then break
-  cmd=win_touch()
-  if file_test(cmd,/reg) then break
+ cmd=concat_dir(get_temp_dir(),'touch.exe')
+ if ~file_test(cmd,/reg) then cmd=win_touch()
+ if ~file_test(cmd,/reg) then begin
   err='Windows Touch executable not found.' 
   mprint,err,_extra=extra & return
- endrep until 1b
+ endif
 endif
 
 flag='-m'

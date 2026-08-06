@@ -14,7 +14,7 @@
 ; Keywords    : ERR = error message
 ;               EXPAND_ENVIRONMENT = expand $PATH environment variable
 ;
-; History     : 25-Jun-2026,Zarro (Retired)
+; History     : 25-Jun-2026, Zarro (Retired) - written
 ;
 ; Contact     : DZARRO@SOLAR.STANFORD.EDU
 ;-
