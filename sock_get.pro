@@ -31,7 +31,7 @@
 ;               TEMP_DIR = set to download to system TEMP directory
 ;               NO_DIR_CHECK = set to skip checking if OUT_DIR exist
 ;               and is writeable.
-;               KEEP_NEWER = do not download if local file is newer (unless /CLOBBER is set)
+;               KEEP_NEWER = do not download if local file is newer than remote file
 ;               NO_UPDATE_TIME = do not update timestamp of locally downloaded file to that of remote counterpart
 ;
 ; History     : 27-Dec-2009, Zarro (ADNET) - written
@@ -189,7 +189,7 @@ pro sock_get_main,url,out_name,clobber=clobber,local_file=local_file,no_check=no
   progress=progress,err=err,status=status,cancelled=cancelled,$
   out_dir=out_dir,_ref_extra=extra,verbose=verbose,$
   use_local_time=use_local_time,temp_dir=temp_dir,$
-  no_dir_check=no_dir_check,keep_newer=keep_newer,no_update_time=no_update_time        
+  no_dir_check=no_dir_check,keep_newer=keep_newer,no_update_time=no_update_time      
                   
 err='' & status=0
 cancelled=0b
@@ -295,7 +295,7 @@ endif
 ;   (a URL query doesn't have a remote timestamp, so we don't check in
 ;   this case) 
 
-newer_local_file=0b & time_change=1b & size_change=1b
+newer_local_file=0b & time_change=1b & size_change=1b & newer_remote_file=1b
 if valid_time(rdate) && have_file then begin
  ldate=file_time(ofile,/vms)
  flocal_time=anytim2tai(ldate)
@@ -305,6 +305,7 @@ if valid_time(rdate) && have_file then begin
  dprint,'% Local file time: ',anytim2utc(flocal_time,/vms)
  time_change=flocal_time ne fremote_time
  newer_local_file=flocal_time gt fremote_time
+ newer_remote_file=fremote_time gt flocal_time
 endif
 
 ;-- if file exists, download a new one if /CLOBBER or local size or time
@@ -313,7 +314,7 @@ endif
 if newer_local_file && keyword_set(keep_newer) && ~clobber then begin
  if verbose then mprint,'Keeping newer local file',_extra=extra
  local_file=ofile
- status=1
+ status=4
  return
 endif
 
