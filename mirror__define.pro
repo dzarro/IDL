@@ -1471,9 +1471,7 @@ for i=0,count-1 do begin
  if self->ignore(skip) then continue
  rfile=self->encode(sfile)
  
- help,self.get_newer
- 
- sock_get,rfile,out=odir,local=local,/disable,err=err,_extra=extra,/no_dir_check,status=status,keep_newer=self.get_newer ;no_check=self.force,
+ sock_get,rfile,out=odir,local=local,/disable,err=err,_extra=extra,/no_dir_check,status=status,keep_newer=self.get_newer,no_check=self.force
  stats=[0,1,2,4]
  mstats=['Download failed:','Downloaded:','Download skipped (files identical):','Download skipped (target file newer):']+' '+concat_dir(self.target,item)
  mout=''
