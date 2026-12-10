@@ -25,7 +25,7 @@
 ; Contact     : dzarro@solar.stanford.edu
 ;-
 
-pro ssw_mirror,target,err=err,_ref_extra=extra,restore_mods=restore_mods,run=run,package=package
+pro ssw_mirror,target,err=err,_ref_extra=extra,run=run,package=package
 
 common ssw_mirror,latest_version,sav_m,sav_target
 
@@ -39,15 +39,11 @@ endif
 
 if is_blank(target) && is_string(package) then target=package
 if is_blank(target) then begin
- err='Enter directory or package name.'
- mprint,err
+ err='Enter target directory or package name.'
+ mprint,err,_extra=extra
  return
 endif
 otarget=target
-
-if ~exist(latest_version) && have_proc('restore_mods') && keyword_set(restore) then begin
- restore_mods
-endif
 
 if keyword_set(run) then begin
  if obj_valid(sav_m) && is_string(sav_target) then begin
@@ -64,14 +60,13 @@ if strpos(target,'$SSW') gt -1 then begin
  temp=str_rep(temp,'\','/')
  if is_blank(temp) then begin
   err='Include name of SSW subdirectory to mirror.'
-  mprint,err
+  mprint,err,_extra=extra
   return
  endif
 
- source=ssw_server()+'/solarsoft'
- source=source+temp
- m->set,source=source,target=target
- m->mirror,_extra=extra,err=err,/recurse,run=run
+ source=ssw_server()+'/solarsoft'+temp
+ 
+ m->mirror,source,target,_extra=extra,err=err,run=run
 endif else m->mirror,target,_extra=extra,err=err,run=run
 
 if keyword_set(run) then begin

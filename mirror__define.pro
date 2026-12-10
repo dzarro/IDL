@@ -128,16 +128,9 @@ endif
 
 self->reset
 
-if isa(source,/string) && isa(target,/string) then begin
- self->set,source=source,target=target,err=err
- if is_string(err) then begin
-  return
- endif
-endif 
-
+pack=''
 if is_string(source) && is_blank(target) then pack=source
-if is_blank(self.source) && is_blank(self.target) && is_string(package) then pack=source 
-         
+if is_blank(self.source) && is_blank(self.target) && is_string(package) then pack=source  
 if is_string(pack) then begin
  self->execute,pack,_extra=extra,err=err,run=run
  log=self->get_log()
@@ -150,16 +143,9 @@ temp=obj_struct(self)
 
 if exist(extra) then extra=fix_extra(extra,temp)
 
-self->set,_extra=extra,err=err
-if is_string(err) then begin
- return
-endif
-
-if is_blank(self.source) || is_blank(self.target) then begin
- self->log,'Mirror source and target names not set',_extra=extra,/error
- return
-endif
-
+self->set,source=source,target=target,_extra=extra,err=err
+if is_string(err) then return
+ 
 if main then begin
  self->log,['','Mirroring '+self.source+' => '+self.target],_extra=extra,/verbose
  if file_basename(self.source) ne file_basename(self.target) then begin
@@ -202,7 +188,7 @@ endif else begin
  
  if is_blank(err) then begin
   self->compare,err=err,_extra=extra
-  if is_blank(err) && ~run then self->save_state,_extra=extra
+  if is_blank(err) && ~run then self->save_state,_extra=extra,err=err
  endif
  
 endelse
@@ -246,7 +232,7 @@ if ~no_changes then begin
  endif
 endif
 
-if run then self->delete_state,_extra=extra
+if run then self->delete_state,_extra=extra,err=err
 
 ;-- compare files
 
@@ -263,8 +249,16 @@ if ~self.directory_only then begin
  if is_blank(err) && found then begin
   if main then self->log,'Using results of last file search',_extra=extra 
  endif else begin
+ 
+  if is_string(self.get_patt) then begin
+   if ~stregex(str_local(self.source,/unix),self.get_patt,/bool) then begin
+  ;  self->log,'Skipping source pattern: '+self.source,_extra=extra
+    goto,skip
+   endif
+  endif
+ 
   self->compare,err=err,_extra=extra
-  if is_blank(err) && ~run then self->save_state,_extra=extra
+  if is_blank(err) && ~run then self->save_state,_extra=extra,err=err
  endelse 
 
  if is_string(err) then begin
@@ -353,14 +347,18 @@ return,self.target+'_'+trim2(fix(self.do_directory))
 end
 
 ;---------------------------------------------------------------
-pro mirror::save_state,_extra=extra
+pro mirror::save_state,_extra=extra,err=err
 
 if n_elements(extra) eq 0 then dextra='' else dextra=extra
+
+err=''
 state={new:self->new(),old:self->old(),diff:self->diff(),ulist:self->ulist(),$
        target:self.target,source:self.source,slist:self->slist(),extra:dextra,$
 	   bad_snapshot:self.bad_snapshot} 
 
-update_hash,self.hash,self->key(),state,_extra=extra; ,/no_copy
+update_hash,self.hash,self->key(),state,_extra=extra,err=err ; ,/no_copy
+
+if is_string(err) then self->log,err,_extra=extra,/error
 
 return
 end
@@ -436,30 +434,15 @@ end
 ;--------------------------------------------------------------
 ;--- clear state
 
-pro mirror::delete_state,_ref_extra=extra
+pro mirror::delete_state,_ref_extra=extra,err=err
 
-update_hash,self.hash,self->key(),state,_extra=extra,/del
+err=''
+update_hash,self.hash,self->key(),state,_extra=extra,err=err,/del
+self->log,err,_extra=extra,/error
 
 return
 end
    
-;----------------------------------------------------------------
-;-- get time when target snapshot file was saved
-
-function mirror::snap_time,sfile,tai=tai
-
-if is_blank(sfile) then return,''
-sobj=IDL_savefile(sfile)
-scont=sobj->contents()
-sdate=scont.date
-a=str2arr(strcompress(sdate),delim=' ')
-sdate=a[2]+'-'+a[1]+'-'+a[4]+' '+a[3]
-obj_destroy,sobj
-if keyword_set(tai) then sdate=anytim(sdate,/tai)
-return,sdate
-
-end
-
 ;------------------------------------------------------------
 ;-- return snapshot file name
 
@@ -481,46 +464,19 @@ return,concat_dir(self.target,snap_name)
 end
 
 ;---------------------------------------------------------------
-;-- get difference between create and last modification time of
-;-- snapshot save file
-
-function mirror::snap_diff,sfile,_ref_extra=extra
-
-sdiff=0.d
-if is_blank(sfile) then return,sdiff
-stime=file_time(sfile,/tai)
-saved_time=self->snap_time(sfile,/tai)
-sdiff=(saved_time-stime)/3600.
-if (sdiff ne 0.) then begin
- warn='Snapshot timestamp discrepancy (hours) = '+trim2(sdiff)
- self->log,warn,1,_extra=extra
-endif
-
-ntime=anytim2tai(!stime)
-day=2.*24.d*60.*60.
-if abs(ntime - stime) gt day then begin
- warn='Latest snapshot over two days old.'
-; self->log,warn,1,_extra=extra
-endif
-
-return,sdiff
-end
-
-;----------------------------------------------------------------
 ;-- check if snapshot file exists
 
 function mirror::snap_have,_ref_extra=extra,err=err
 
 err=''
 sfile=self->snap_file()
-chk=file_test(sfile,/reg)
+chk=file_test(sfile)
 if ~chk then begin
  err='Missing snapshot file'
  self->log,err,_extra=extra,/error
 endif
 
 return,chk
- 
 end
 
 ;---------------------------------------------------------------
@@ -530,10 +486,7 @@ pro mirror::snap_compare,diff,_ref_extra=extra,err=err
 
 err='' 
 diff=''
-if ~self->snap_have() then begin
- err='No snap_shot file found'
- return
-endif
+if ~self->snap_have(err=err,_extra=extra) then return
 
 self.bad_snapshot=boolean(0)
 sfile=self->snap_file()
@@ -544,12 +497,14 @@ if (error ne 0) then begin
  catch,/cancel
  message,/reset
  self.bad_snapshot=boolean(1)
+ self->log,err,_extra=extra,/error
  return
 endif
 
 restore,sfile
 if (n_elements(snap_source_sav) eq 0) || (n_elements(snap_target_sav) eq 0) then begin
  err='Missing components in snapshot file'
+ self->log,err,_extra=extra,/error
  self.bad_snapshot=boolean(1)
  return
 endif
@@ -889,19 +844,16 @@ err=''
 ;-- search files/directories
 
 self->search,_extra=extra,err=err
+if is_string(err) then return
 
 ;-- filter selected/excluded/ignored directories/files
 
-if is_blank(err) then self->filter,_extra=extra,err=err
-if is_string(err) then begin 
- self->log,err,_extra=extra,/error
- return
-endif
+self->filter,_extra=extra,err=err
+if is_string(err) then return
 
 ;-- find differences
 
 self->difference,_extra=extra,err=err
-if is_string(err) then self->log,err,_extra=extra,/error
 
 return & end
 
@@ -912,12 +864,14 @@ pro mirror::search,_ref_extra=extra,err=err
 err=''
 
 if is_blank(self.target) then begin
- err='Missing target site.'
+ err='Missing target name'
+ self->log,err,_extra=extra,/error
  return
 endif
 
 if is_blank(self.source) then begin
- err='Missing source site.'
+ err='Missing source name'
+ self->log,err,_extra=extra,/error
  return
 endif
 
@@ -931,12 +885,10 @@ endelse
 self->log,['Searching for '+item+' in: '+self.target],_extra=extra 
 
 self->search_url,out,_extra=extra,err=err,count=count
-
 if is_string(err) then return
 if count gt 0 then if self.do_directory then self->set,sdirs=out else self->set,sfiles=out
 
 self->search_dir,out,_extra=extra,err=err,count=count,/cache
-
 if is_string(err) then return
 if count gt 0 then if self.do_directory then self->set,tdirs=out else self->set,tfiles=out
 
@@ -990,50 +942,6 @@ pro mirror::filter,_ref_extra=extra,err=err
 err=''
 direct=self.do_directory
 if direct then item='directories' else item='files'
-
-;-- select requested patterns
-
-if direct && is_string(self.get_patt) then begin
- 
- scount=self->scount()
- if (scount gt 0) then begin
-  stemp=self->source()
-  if direct then snames=self->strip_url(stemp) else snames=file_basename(stemp)
-  index=where(stregex(snames,self.get_patt,/bool),pcount)
-  
-  if (pcount gt 0) then begin
-   if (pcount lt scount) then stemp=stemp[index]
-  endif else begin
-   self->log,'No source '+item+' matching: '+self.get_patt,_extra=extra
-   stemp=''
-  endelse
-  
-  if direct then begin
-   if (pcount gt 0) then self->set,sdirs=stemp
-  endif else self->set,sfiles=stemp
-  
-  if pcount ne 0 then begin
-   self->log,'Following source '+item+' will be mirrored: ',_extra=extra
-   self->log,stemp,_extra=extra
-  endif
-  
- endif
- 
- tcount=self->tcount()
- if (tcount gt 0) then begin
-  ttemp=self->target()
-  if direct then tnames=ttemp else tnames=file_basename(ttemp)
-  reject=str_remove(tnames,self.get_patt,/regex,rcount=rcount,rindex=rindex)
-  if (rcount gt 0) then begin
-   if (rcount lt tcount) then ttemp=ttemp[rindex]
-  endif else begin
-   ttemp=''
-  endelse
-  if direct then begin
-   if (rcount gt 0) then self->set,tdirs=ttemp 
-  endif else self->set,tfiles=ttemp
- endif  
-endif
 
 ;-- remove ignored target patterns
 
@@ -1303,6 +1211,8 @@ if self.do_directory then begin
   if ucount eq 1 then ulist=ulist[0]
  endif
  
+ ;if is_string(self.get_patt) then stop,1
+ 
  self->set,ulist=ulist
 endif
 
@@ -1322,9 +1232,10 @@ if ~self.do_directory then begin
   
  ;-- filter files matching GET_PATT
  
-   if is_string(self.get_patt) && (scount gt 0) then begin
-    chk=where(stregex(sbout,self.get_patt,/bool),dcount)
-	if dcount gt 0 then self->set,diff=sout[chk] 
+   if is_string(self.get_patt) then begin
+    dcount=0L
+    if scount gt 0 then chk=where(stregex(sbout,self.get_patt,/bool),dcount)
+	if dcount gt 0 then self->set,diff=sout[chk] else self->log,'No files matching pattern: '+self.get_patt,_extra=extra
     return
    endif
    
@@ -1344,16 +1255,14 @@ if ~self.do_directory then begin
 
    if ~self.no_snapshot && self->snap_have() then begin
     stime=file_time(self->snap_file())
-    self->log,'Checking last snapshot taken at '+stime+' : '+self.target,_extra=extra,1
+    self->log,'Checking last snapshot taken at '+stime+' in: '+self.target,_extra=extra,1
     self->snap_compare,diff,_extra=extra,err=err
 	
     if is_blank(err) then begin
      self->set,diff=diff
      return
-    endif else begin
-	 self->log,'Problems with snapshot file',_extra=extra,/error
-	 self->log,err,_extra=extra,/error
-	endelse
+    endif 
+	
    endif
    
 ;-- check all source/target file for differences
@@ -1468,7 +1377,7 @@ dcount=self->dcount()
 if dcount gt 0 then begin
  diff=self->diff()
  if type eq 'file' then item=concat_dir(self.target,file_basename(diff)) else item=diff
- if self.force then mess='Pending ' else mess='Modified '
+ if self.force then mess='Requested ' else mess='Modified '
  for i=0,dcount-1 do self->log,mess+type+': '+item[i],_extra=extra
 endif
 
@@ -1705,12 +1614,14 @@ count=0
 ndata=''
 err=''
 if is_blank(file) then begin
- err='Blank or invalid package file name.'
+ err='Blank or invalid package file name'
+ self->log,err,_extra=extra,/error
  return
 endif
 
 if ~file_test(file,/reg) then begin
  err='Package file not found: '+file
+ self->log,err,_extra=extra,/error
  return
 endif
 
@@ -1721,6 +1632,7 @@ chk=stregex(data,'^package',/bool,/fold)
 packages=where(chk,count)
 if count eq 0 then begin
  err='No packages in file: '+file
+ self->log,err,_extra=extra,/error
  return
 endif
 
@@ -1776,12 +1688,10 @@ pro mirror::execute,package,_extra=extra,err=err
 
 err=''
 self->read,package,ndata,err=err,count=count
-if is_string(err) || (count eq 0) then begin
- self->log,err,_extra=extra,/error
- return
-endif
+if is_string(err) || (count eq 0) then return
 
 for i=0,count-1 do begin
+ err=''
  self->set,log=''
  pdata=ndata[*,i]
  site=self->parse(pdata,'site')
@@ -1793,6 +1703,9 @@ for i=0,count-1 do begin
 ;-- determine source and target
 
  if is_blank(site) || is_blank(remote_dir) || is_blank(local_dir) then begin
+  if is_blank(site) then self->log,'Missing remote site name',_extra=extra,/error
+  if is_blank(remote_dir) then self->log,'Missing source directory name',_extra=extra,/error
+  if is_blank(local_dir) then self->log,'Missing target name',_extra=extra,/error
   err='Skipping invalid package: '+ipackage
   self->log,err,_extra=extra,/error
   continue
@@ -1842,7 +1755,7 @@ for i=0,count-1 do begin
  
  self->mirror,_extra=extra,do_deletes=do_deletes,force=force,update_log=update_log,$
   exclude_patt=exclude_patt,/append,get_patt=get_patt,$
-  local_ignore=local_ignore,get_newer=get_newer
+  local_ignore=local_ignore,get_newer=get_newer,err=err
 
 endfor
 
