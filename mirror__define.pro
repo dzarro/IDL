@@ -38,7 +38,7 @@
 ;               RUN = set to actually execute mirror
 ;               RECURSE = set to recurse over directories [def]
 ;               DIRECTORY_ONLY = set to only compare/mirror directories
-;               NO_DELETES = set to not delete files/directories (update only)
+;               DO_DELETES = set to delete target files/directories not on source [def = 1]
 ;               KEEP_DIRECTORIES = set do not delete directories
 ;               KEEP_LINKS = set to not delete link files/directories
 ;               NO_SNAPSHOT = don't check last cache. Mirror will
@@ -46,9 +46,7 @@
 ;               for each directory it mirrors. It will check this
 ;               cache to speed up mirroring next time. You can
 ;               override this checking by setting /NO_SNAPSHOT
-;               FORCE = force mirroring regardless of file size or
-;               time. This will set /NO_SNAP_SHOT and essentially
-;               re-mirror everything from scratch.
+;               FORCE = force mirroring regardless of file size or time. 
 ;               VERBOSE = print progress 
 ;               DETAILS = set for more detailed progress (1,2 for more detail)
 ;               LOCAL_IGNORE = Regexp of local files/directories to ignore (target files will not be updated/deleted)
@@ -76,6 +74,8 @@
 ;                 - implemented extensive enhancements to support Linux and Windows
 ;                19-November-2026 (Consultant/Retired)
 ;                 - fixed bugs with LOCAL_IGNORE, updating snapshot files, and saving/restoring run states
+;                 9-December-2026 (Consultant/Retired)
+;                  - corrected behavior of GET_PATT and FORCE keywords
 ;
 ;Contact       : dzarro@solar.stanford.edu
 ;------------------------------------------------------------------
@@ -92,12 +92,12 @@ self.diff=ptr_new('',/all)
 self.ulist=ptr_new('',/all)
 self.slist=ptr_new('',/all)
 self.log=ptr_new('',/all)
-;self.do_directory=boolean(1)
 self->set,source=source,target=target,_extra=extra
 self.file_cache=hash()
 self.dir_cache=hash()
 self.hash=hash()
 self.recurse=boolean(1)
+self.do_deletes=boolean(1)
 self.run_keywords=ptr_new(/all)
 self->log,'Initializing mirror object',_extra=extra
 return,1                                                                                          
@@ -110,26 +110,9 @@ return,str_remove(files,self->snap_file(),_extra=extra)
 
 end
 
-;----------------------------------------------------------------------------
-function mirror::add_pattern,old,new
-
-if is_string(old) then uold=self->unify(old)
-if is_string(new) then unew=self->unify(new)
-
-case 1 of
- is_blank(uold) && is_blank(unew): return,''
- is_string(uold) && is_blank(unew): return,uold
- is_blank(uold) && is_string(unew): return,unew
- ~stregex(uold,unew,/bool) : return,uold+'|'+unew
- else: return,uold
-endcase
-
-return,''
-end
-
 ;-------------------------------------------------------------------------
 pro mirror::mirror,source,target,_extra=extra,err=err,run=run,$
-                append=append,log=log
+                append=append,log=log,package=package
 
 err=''
 main=~stregex(get_caller(),'\:\:mirror',/fold,/bool) 
@@ -152,8 +135,11 @@ if isa(source,/string) && isa(target,/string) then begin
  endif
 endif 
 
-if isa(source,/string) && is_blank(target) then begin
- self->execute,source,_extra=extra,err=err,run=run
+if is_string(source) && is_blank(target) then pack=source
+if is_blank(self.source) && is_blank(self.target) && is_string(package) then pack=source 
+         
+if is_string(pack) then begin
+ self->execute,pack,_extra=extra,err=err,run=run
  log=self->get_log()
  return
 endif
@@ -212,11 +198,14 @@ endif else begin
  
 ;-- search target for file and directories, and cache for later
 
- self->file_search,self.target,_extra=extra
+ self->search_dir,_extra=extra,err=err
  
- self->compare,err=err,_extra=extra
- if is_blank(err) && ~run then self->save_state,_extra=extra
-endelse 
+ if is_blank(err) then begin
+  self->compare,err=err,_extra=extra
+  if is_blank(err) && ~run then self->save_state,_extra=extra
+ endif
+ 
+endelse
 
 if is_string(err) then begin
  self->log,'Skipping: '+self.source,_extra=extra
@@ -245,7 +234,7 @@ if ~no_changes then begin
 
 ;-- delete old directories
 
-  if ~self.no_deletes && ~self.keep_directories && (self->ocount() gt 0) then self->del_dir,self->old(),_extra=extra
+  if ~self.keep_directories && (self->ocount() gt 0) then self->del_dir,self->old(),_extra=extra
 
 ;-- create new directories
 
@@ -284,6 +273,7 @@ if ~self.directory_only then begin
  endif
  
  no_changes=self->no_changes()
+ 
  if ~run && no_changes then self->log,'No file changes',_extra=extra,/verb
  
 ;-- process files
@@ -298,13 +288,13 @@ if ~self.directory_only then begin
     
 ;-- delete old files
 
-   if ~self.no_deletes && (self->ocount() gt 0) then self->del_file,self->old(),_extra=extra
+   if (self->ocount() gt 0) then self->del_file,self->old(),_extra=extra
 
 ;-- copy new/modified files
 
    ufiles=get_uniq( [temporary(self->new()),temporary(self->diff())] )
    self->copy,ufiles,_extra=extra
-
+  
   endif
  endif
 
@@ -365,8 +355,9 @@ end
 ;---------------------------------------------------------------
 pro mirror::save_state,_extra=extra
 
+if n_elements(extra) eq 0 then dextra='' else dextra=extra
 state={new:self->new(),old:self->old(),diff:self->diff(),ulist:self->ulist(),$
-       target:self.target,source:self.source,slist:self->slist(),extra:extra,$
+       target:self.target,source:self.source,slist:self->slist(),extra:dextra,$
 	   bad_snapshot:self.bad_snapshot} 
 
 update_hash,self.hash,self->key(),state,_extra=extra; ,/no_copy
@@ -379,6 +370,7 @@ end
 
 pro mirror::restore_state,found=found,_extra=extra,err=err
 
+err=''
 found=boolean(0)
 
 update_hash,self.hash,self->key(),state,_extra=extra,err=err,/get
@@ -387,7 +379,7 @@ if self.do_directory then item='directory' else item='file'
 
 if is_string(err) || ~is_struct(state) then begin
  if ~is_struct(state) then self->log,'No previous scan '+item+' results found',_extra=extra
- if is_string(err) then self->log,err,_extra=extra,/verbose
+ if is_string(err) then self->log,err,_extra=extra,/error
  return
 endif
 
@@ -395,7 +387,13 @@ if self->same_state(state,_extra=extra) then begin
  self->set,new=state.new,old=state.old,diff=state.diff,ulist=state.ulist,slist=state.slist
  self.bad_snapshot=state.bad_snapshot
  found=boolean(1)
-endif
+endif else begin
+ err='Corrupted previous scan '+item+' results'
+ self->log,err,_extra=extra,/error
+ return
+endelse
+
+;-- override package keywords with command line
 
 self->override,state
 
@@ -407,6 +405,9 @@ end
 ;-- override self property values
 
 pro mirror::override,state
+
+if ~is_struct(state) then return
+if ~is_struct(state.extra) then return
 
 if ptr_exist(self.run_keywords) then begin
  over=*self.run_keywords
@@ -508,10 +509,17 @@ end
 ;----------------------------------------------------------------
 ;-- check if snapshot file exists
 
-function mirror::snap_have,_ref_extra=extra
+function mirror::snap_have,_ref_extra=extra,err=err
 
+err=''
 sfile=self->snap_file()
-return,file_test(sfile,/reg)
+chk=file_test(sfile,/reg)
+if ~chk then begin
+ err='Missing snapshot file'
+ self->log,err,_extra=extra,/error
+endif
+
+return,chk
  
 end
 
@@ -541,7 +549,7 @@ endif
 
 restore,sfile
 if (n_elements(snap_source_sav) eq 0) || (n_elements(snap_target_sav) eq 0) then begin
- err='Invalid snapshot file' 
+ err='Missing components in snapshot file'
  self.bad_snapshot=boolean(1)
  return
 endif
@@ -552,13 +560,13 @@ source=self.source & target=self.target
 
 ;-- get current source snapshot
 
-self->snap_url,source,snap_source,err=err,_extra=extra,count=scount,/cache
-if is_string(err) then return
+self->snap_url,snap_source,err=err,_extra=extra,count=scount,/cache
+if is_string(err) || (scount eq 0) then return
 
 ;-- get current target snapshot
 
-self->snap_dir,target,snap_target,err=err,_extra=extra,count=tcount,/cache
-if is_string(err) then return
+self->snap_dir,snap_target,err=err,_extra=extra,count=tcount,/cache
+if is_string(err) || (tcount eq 0) then return
 
 ;-- compare snapshots
 
@@ -610,18 +618,32 @@ return
 end
 
 ;-----------------------------------------------------------------------------
-;-- generalized FILE_SEARCH
+;-- generalized file_search
 
-pro mirror::file_search,dir,_ref_extra=extra,dirs=dirs,files=files,$
+pro mirror::file_search,_ref_extra=extra,dirs=dirs,files=files,err=err,$
  dcount=dcount,fcount=fcount,cache=cache,clear_cache=clear_cache
 
+err=''
 files_requested=arg_present(files)
 dirs_requested=arg_present(dirs)
+
+if ~files_requested && ~dirs_requested then begin
+ err='No files or directories requested'
+ self->log,err,_extra=extra,/error
+ return
+endif
+
 files='' & dirs='' & fcount=0L & dcount=0L
 
-if is_blank(dir) then return
+dir=self.target
+if is_blank(dir) then begin
+ err='Target search directory not entered'
+ self->log,err,_extra=extra,/error
+ return
+endif
 
 sdir=local_name(dir)
+
 if ~file_test(sdir,/directory,_extra=extra) then return
 
 ;-- empty caches if requested 
@@ -662,7 +684,7 @@ self.dir_cache[sdir]=empty_list
 
 ;-- first list everything
 
-self->log,caller+' calling FILE_SEARCH on '+sdir+'...',_extra=extra,1
+self->log,caller+' calling FILE_SEARCH on '+sdir,_extra=extra,1
 path=concat_dir(sdir,'*')
 
 listing=file_search(path,count=count,/fully_qualify,/expand_environment,/match_initial_dot,/nosort)
@@ -686,21 +708,25 @@ files=self->snap_remove(files,count=fcount)
 
 self.file_cache[sdir]=empty_list
  self.dir_cache[sdir]=empty_list
+
+if fcount gt 0 then begin
+ if files_requested then $
+  self.file_cache[sdir]=list(files,fcount) else $
+   self.file_cache[sdir]=list(temporary(files),fcount)
+endif
  
-if files_requested then $
- self.file_cache[sdir]=list(files,fcount) else $
-  self.file_cache[sdir]=list(temporary(files),fcount)
- 
-if dirs_requested then $
- self.dir_cache[sdir]=list(dirs,dcount) else $
-  self.dir_cache[sdir]=list(temporary(dirs),dcount)
+if dcount gt 0 then begin
+ if dirs_requested then $
+  self.dir_cache[sdir]=list(dirs,dcount) else $
+   self.dir_cache[sdir]=list(temporary(dirs),dcount)
+endif
 
 return & end
 
 ;-------------------------------------------------------------
 ;-- get snapshot of URL
 
-pro mirror::snap_url,url,listing,_ref_extra=extra,count=count
+pro mirror::snap_url,listing,_ref_extra=extra,count=count
 
 err='' & count=0
 
@@ -717,11 +743,11 @@ return & end
 ;-----------------------------------------------------------
 ;-- get snapshot of directory
 
-pro mirror::snap_dir,dir,listing,_ref_extra=extra,count=count
+pro mirror::snap_dir,listing,_ref_extra=extra,count=count
 
 count=0 & listing='' 
 
-self->file_search,dir,files=files,fcount=count,_extra=extra
+self->file_search,files=files,fcount=count,_extra=extra
 
 if count eq 0 then return
  
@@ -752,17 +778,16 @@ if is_blank(source) || is_blank(target) then return
 
 sfile=self->snap_file()
 
-self->snap_url,source,snap_source_sav,err=err,_extra=extra,/cache
+self->snap_url,snap_source_sav,err=err,_extra=extra,/cache
 if is_string(err) then return
 
-self->snap_dir,target,snap_target_sav,err=err,_extra=extra,cache=boolean(0)
+self->snap_dir,snap_target_sav,err=err,_extra=extra,cache=0
 if is_string(err) then return
-
-self->log,'Saving new snapshot: '+sfile,_extra=extra
 
 save,file=sfile,snap_source_sav,snap_target_sav
 self.new_snapshot=boolean(0)
 self.bad_snapshot=boolean(0)
+self->log,'Saved new snapshot: '+sfile,_extra=extra
 
 
 return & end
@@ -770,6 +795,8 @@ return & end
 ;-- delete defunct directories
 
 pro mirror::del_dir,dir,_ref_extra=extra
+
+if ~self.do_deletes then return
 
 chk=where(dir ne '',ocount)
 if (ocount eq 0) then return
@@ -823,7 +850,7 @@ return & end
 
 pro mirror::del_file,file,_ref_extra=extra
 
-status=boolean(0)
+if ~self.do_deletes then return
  
 chk=where(file ne '',ocount)
 if (ocount eq 0) then return
@@ -865,7 +892,7 @@ self->search,_extra=extra,err=err
 
 ;-- filter selected/excluded/ignored directories/files
 
-self->filter,_extra=extra,err=err
+if is_blank(err) then self->filter,_extra=extra,err=err
 if is_string(err) then begin 
  self->log,err,_extra=extra,/error
  return
@@ -896,7 +923,6 @@ endif
 
 self->set,tdirs='',tfiles='',sdirs='',sfiles=''
 
-
 if self.do_directory then begin
  item='directories' & space=' '
 endif else begin
@@ -904,12 +930,12 @@ endif else begin
 endelse
 self->log,['Searching for '+item+' in: '+self.target],_extra=extra 
 
-self->search_url,self.source,out,_extra=extra,err=err,count=count
+self->search_url,out,_extra=extra,err=err,count=count
 
 if is_string(err) then return
 if count gt 0 then if self.do_directory then self->set,sdirs=out else self->set,sfiles=out
 
-self->search_dir,self.target,out,_extra=extra,err=err,count=count,/cache
+self->search_dir,out,_extra=extra,err=err,count=count,/cache
 
 if is_string(err) then return
 if count gt 0 then if self.do_directory then self->set,tdirs=out else self->set,tfiles=out
@@ -930,21 +956,21 @@ end
 ;---------------------------------------------------------------------
 ;-- search directory
 
-pro mirror::search_dir,dir,out,count=count,_ref_extra=extra
+pro mirror::search_dir,out,count=count,_ref_extra=extra
 
 if self.do_directory then $
- self->file_search,dir,dirs=out,dcount=count,_extra=extra else $
-  self->file_search,dir,files=out,fcount=count,_extra=extra
+ self->file_search,dirs=out,dcount=count,_extra=extra else $
+  self->file_search,files=out,fcount=count,_extra=extra
 
 return & end
 
 ;--------------------------------------------------------------------
 ;-- search URL
 
-pro mirror::search_url,url,out,count=count,_ref_extra=extra,err=err,listing=listing
+pro mirror::search_url,out,count=count,_ref_extra=extra,err=err,listing=listing
 err='' & count=0l & out=''
 
-sock_search,url,out,_extra=extra,err=err,count=count,/no_check,$
+sock_search,self.source,out,_extra=extra,err=err,count=count,/no_check,$
  directory=self.do_directory,cache=~self.do_directory,listing=listing
 
 if ~self.do_directory then begin
@@ -963,11 +989,12 @@ pro mirror::filter,_ref_extra=extra,err=err
 
 err=''
 direct=self.do_directory
+if direct then item='directories' else item='files'
 
 ;-- select requested patterns
 
-if is_string(self.get_patt) then begin
- if direct then item='directories' else item='files'
+if direct && is_string(self.get_patt) then begin
+ 
  scount=self->scount()
  if (scount gt 0) then begin
   stemp=self->source()
@@ -1006,7 +1033,6 @@ if is_string(self.get_patt) then begin
    if (rcount gt 0) then self->set,tdirs=ttemp 
   endif else self->set,tfiles=ttemp
  endif  
-
 endif
 
 ;-- remove ignored target patterns
@@ -1031,7 +1057,7 @@ if is_string(self.local_ignore) then begin
   
   out=str_remove(tnames,self.local_ignore,_extra=extra,rcount=rcount,rindex=rindex,/regex,$
                  count=count,index=index)
-  if direct then item='directories' else item='files'
+  
   if rcount gt 0 then begin
    self->log,'Following '+item+' will be ignored: ',_extra=extra
    self->log,ttemp[rindex],_extra=extra
@@ -1075,7 +1101,6 @@ return,str_repc(items,'\','/')
 
 end
 
-
 ;--------------------------------------------------------------
 function mirror::strip_url,names
 
@@ -1091,68 +1116,68 @@ end
 ;--------------------------------------------------------------
 function mirror::old
 
-return,self->ptr_valid(self.old)
+return,self->ptr_value(self.old)
 
 end
 
 ;--------------------------------------------------------------
 function mirror::new
 
-return,self->ptr_valid(self.new)
+return,self->ptr_value(self.new)
 
 end
 
 ;--------------------------------------------------------------
 function mirror::diff
 
-return,self->ptr_valid(self.diff)
+return,self->ptr_value(self.diff)
 
 end
 
 ;--------------------------------------------------------------
 function mirror::ulist
 
-return,self->ptr_valid(self.ulist)
+return,self->ptr_value(self.ulist)
 
 end
 
 ;--------------------------------------------------------------
 function mirror::slist
 
-return,self->ptr_valid(self.slist)
+return,self->ptr_value(self.slist)
 
 end
 
 ;---------------------------------------------------------------
 function mirror::tfiles
 
-return,self->ptr_valid(self.tfiles)
+return,self->ptr_value(self.tfiles)
 
 end
 ;---------------------------------------------------------------
 
 function mirror::sfiles
  
-return,self->ptr_valid(self.sfiles)
+return,self->ptr_value(self.sfiles)
 
 end
 
 ;---------------------------------------------------------------
 function mirror::tdirs
 
-return,self->ptr_valid(self.tdirs)
+return,self->ptr_value(self.tdirs)
 
 end
 
 ;---------------------------------------------------------------
 function mirror::sdirs
  
-return,self->ptr_valid(self.sdirs)
+return,self->ptr_value(self.sdirs)
 
 end
 
 ;-----------------------------------------------------------------
-function mirror::ptr_valid,ptr
+function mirror::ptr_value,ptr
 
 if ptr_valid(ptr) then return,*ptr else return,''
 
@@ -1231,6 +1256,7 @@ pro mirror::difference,_ref_extra=extra,err=err
 
 err=''
 diff=''
+
 self->set,old='',new='',diff=diff
 
 scount=self->scount()
@@ -1283,6 +1309,7 @@ endif
 ;-- look for new/defunct/modified files
 
 if ~self.do_directory then begin
+
  case 1 of
   (tcount eq 0) && (scount eq 0): do_nothing=1
   (tcount eq 0) && (scount gt 0): self->set,new=sout
@@ -1293,6 +1320,14 @@ if ~self.do_directory then begin
    nindex=rem_elem(sbout,tbout,ncount)
    if ncount gt 0 then self->set,new=sout[nindex]
   
+ ;-- filter files matching GET_PATT
+ 
+   if is_string(self.get_patt) && (scount gt 0) then begin
+    chk=where(stregex(sbout,self.get_patt,/bool),dcount)
+	if dcount gt 0 then self->set,diff=sout[chk] 
+    return
+   endif
+   
  ;-- if forcing an update, then no need to check for file differences      
 
    if self.force then begin
@@ -1304,7 +1339,7 @@ if ~self.do_directory then begin
     self->set,diff=diff
     return
    endif
-    
+   
 ;-- only check files that have changed in saved snapshots
 
    if ~self.no_snapshot && self->snap_have() then begin
@@ -1316,7 +1351,7 @@ if ~self.do_directory then begin
      self->set,diff=diff
      return
     endif else begin
-	 self->log,'Problems with last snapshot',_extra=extra,/error
+	 self->log,'Problems with snapshot file',_extra=extra,/error
 	 self->log,err,_extra=extra,/error
 	endelse
    endif
@@ -1352,62 +1387,6 @@ endif
  
 return & end
 
-;------------------------------------------------------------------------
-
-function mirror::no_changes
-
-ncount=self->ncount()
-ocount=self->ocount()
-dcount=self->dcount()
-
-return,(ncount eq 0) && (ocount eq 0) && (dcount eq 0)
-end
-
-;-------------------------------------------------------------------------
-;-- output summary of changes
-
-pro mirror::changes,_ref_extra=extra
-
-ncount=self->ncount()
-ocount=self->ocount()
-dcount=self->dcount()
-type=self->type()
-
-if (ncount eq 0) && (ocount eq 0) && (dcount eq 0) then begin
- self->log,'No '+type+' changes in: '+self.target,_extra=extra,1
- return
-endif
-
-if ocount gt 0 then begin
- old=self->old()
- pecho=boolean(1)
- if pecho then begin
-  for i=0,ocount-1 do begin
-   lchk=is_link(old[i])
-   if lchk then dtype=type+' (link)' else dtype=type
-;   if ~self->ignore(old[i]) then
-   self->log,'Non-matching target '+dtype+': '+old[i],_extra=extra
-  endfor
- endif
-endif
-
-if ncount gt 0 then begin
- new=self->new()
- item=concat_dir(self.target,file_basename(new))
- for i=0,ncount-1 do self->log,'Non-matching source '+type+': '+item[i],_extra=extra
-endif
-
-dcount=self->dcount()
-if dcount gt 0 then begin
- diff=self->diff()
- if type eq 'file' then item=concat_dir(self.target,file_basename(diff)) else item=diff
- if ~self.force then begin
-  for i=0,dcount-1 do self->log,'Modified '+type+': '+item[i],_extra=extra
- endif
-endif
-
-return & end
-
 ;--------------------------------------------------------------------------
 ;-- get file size and time attributes 
 
@@ -1441,6 +1420,60 @@ time=anytim(ldate)
 return,lsize
 end
 
+;------------------------------------------------------------------------
+
+function mirror::no_changes
+
+ncount=self->ncount()
+ocount=self->ocount()
+dcount=self->dcount()
+
+return,(ncount eq 0) && (ocount eq 0) && (dcount eq 0)
+end
+
+;-------------------------------------------------------------------------
+;-- output summary of changes
+
+pro mirror::changes,_ref_extra=extra
+
+ncount=self->ncount()
+ocount=self->ocount()
+dcount=self->dcount()
+type=self->type()
+
+if (ncount eq 0) && (ocount eq 0) && (dcount eq 0) then begin
+ self->log,'No '+type+' changes in: '+self.target,_extra=extra,1
+ return
+endif
+
+if ocount gt 0 then begin
+ old=self->old()
+ pecho=boolean(1)
+ if pecho then begin
+  for i=0,ocount-1 do begin
+   lchk=is_link(old[i])
+   if lchk then dtype=type+' (link)' else dtype=type
+   self->log,'Non-matching target '+dtype+': '+old[i],_extra=extra
+  endfor
+ endif
+endif
+
+if ncount gt 0 then begin
+ new=self->new()
+ item=concat_dir(self.target,file_basename(new))
+ for i=0,ncount-1 do self->log,'Missing target '+type+': '+item[i],_extra=extra
+endif
+
+dcount=self->dcount()
+if dcount gt 0 then begin
+ diff=self->diff()
+ if type eq 'file' then item=concat_dir(self.target,file_basename(diff)) else item=diff
+ if self.force then mess='Pending ' else mess='Modified '
+ for i=0,dcount-1 do self->log,mess+type+': '+item[i],_extra=extra
+endif
+
+return & end
+
 ;-----------------------------------------------------------------------------------
 ;-- encode special characters
 
@@ -1457,15 +1490,16 @@ end
 ;--------------------------------------------------------------------------
 ;-- download files
 
-pro  mirror::copy,file,err=err,_ref_extra=extra
+pro  mirror::copy,files,err=err,_ref_extra=extra
 
 err=''
-chk=where(file ne '',count) 
+
+chk=where(files ne '',count) 
 if count eq 0 then return
 odir=self.target
 
 for i=0,count-1 do begin
- sfile=file[chk[i]]
+ sfile=files[chk[i]]
  item=file_basename(sfile)
  skip=concat_dir(odir,item)
  if self->ignore(skip) then continue
@@ -1473,7 +1507,7 @@ for i=0,count-1 do begin
  
  sock_get,rfile,out=odir,local=local,/disable,err=err,_extra=extra,/no_dir_check,status=status,keep_newer=self.get_newer,no_check=self.force
  stats=[0,1,2,4]
- mstats=['Download failed:','Downloaded:','Download skipped (files identical):','Download skipped (target file newer):']+' '+concat_dir(self.target,item)
+ mstats=['Download failed:','Downloaded:','Download skipped (remote file identical):','Download skipped (target file newer):']+' '+concat_dir(self.target,item)
  mout=''
  schk=where(status eq stats,scount)
  if scount gt 0 then mout=mstats[schk[0]]
@@ -1499,7 +1533,7 @@ end
 pro mirror::set,target=target,source=source,do_directory=do_directory,$
                 tdirs=tdirs,sdirs=sdirs,tfiles=tfiles,sfiles=sfiles,log=log,$
                 err=err,local_ignore=local_ignore,directory_only=directory_only,$
-                get_patt=get_patt,no_deletes=no_deletes,force=force,no_snapshot=no_snapshot,$
+                get_patt=get_patt,do_deletes=do_deletes,force=force,no_snapshot=no_snapshot,$
                 keep_directories=keep_directories,update_log=update_log,keep_links=keep_links,get_newer=get_newer,$
                 exclude_patt=exclude_patt,new=new,old=old,diff=diff,ulist=ulist,slist=slist,recurse=recurse
           
@@ -1559,7 +1593,7 @@ if is_string(local_ignore,/blank) then self.local_ignore=self->unify(local_ignor
 if is_string(get_patt,/blank) then self.get_patt=self->unify(get_patt)
 if is_string(exclude_patt,/blank) then self.exclude_patt=self->unify(exclude_patt)
 
-if is_number(no_deletes) then self.no_deletes=no_deletes 
+if is_number(do_deletes) then self.do_deletes=do_deletes 
 if is_number(get_newer) then self.get_newer=get_newer
 if is_number(force) then self.force=force 
 if is_number(recurse) then self.recurse=recurse
@@ -1717,11 +1751,11 @@ out=stregex(pdata,regex,/ext,/sub,_extra=extra,/fold)
 
 out=strtrim(out,2)
 chk=where(out[1,*] ne '',count)
-if count gt 0 then begin
- value=out[1,chk[count-1]]
-endif
+if count gt 0 then value=out[1,chk[count-1]]
 
-return,strlowcase(value)
+value=strtrim(value,2)
+
+return,value
 
 end
 
@@ -1742,7 +1776,7 @@ pro mirror::execute,package,_extra=extra,err=err
 
 err=''
 self->read,package,ndata,err=err,count=count
-if is_string(err) then begin
+if is_string(err) || (count eq 0) then begin
  self->log,err,_extra=extra,/error
  return
 endif
@@ -1780,18 +1814,33 @@ for i=0,count-1 do begin
 
 ;-- parse package keywords
 
- do_deletes=strlowcase(self->parse(pdata,'do_deletes'))
- no_deletes=(do_deletes eq 'false') || (do_deletes eq 'no')
- item=strlowcase(self->parse(pdata,'force'))
- force=(item eq 'true') || (item eq 'yes')
- exclude_patt=self->parse(pdata,'exclude_patt')
- get_patt=self->parse(pdata,'get_patt')
- local_ignore=self->parse(pdata,'local_ignore')
+ son='^yes$|^true$'
+ soff='no$|^false$'
+ 
+ item=self->parse(pdata,'do_deletes',/lower)
+ if stregex(item,son,/bool,/fold) then do_deletes=boolean(1)
+ if stregex(item,soff,/bool,/fold) then do_deletes=boolean(0)
+ 
+ item=self->parse(pdata,'force',/lower)
+ if stregex(item,son,/bool,/fold) then force=boolean(1)
+ if stregex(item,soff,/bool,/fold) then force=boolean(0)
+ 
  item=self->parse(pdata,'get_newer') 
- get_newer=(item eq 'true') || (item eq 'yes')
+ if stregex(item,son,/bool,/fold) then get_newer=boolean(1)
+ if stregex(item,soff,/bool,/fold) then get_newer=boolean(0)
+
+ item=self->parse(pdata,'exclude_patt')
+ if is_string(item) then exclude_patt=item
+ 
+ item=self->parse(pdata,'get_patt')
+ if is_string(item) then get_patt=item
+ 
+ item=self->parse(pdata,'local_ignore')
+ if is_string(item) then local_ignore=item
+ 
  update_log=self->parse(pdata,'update_log')
  
- self->mirror,_extra=extra,no_deletes=no_deletes,force=force,update_log=update_log,$
+ self->mirror,_extra=extra,do_deletes=do_deletes,force=force,update_log=update_log,$
   exclude_patt=exclude_patt,/append,get_patt=get_patt,$
   local_ignore=local_ignore,get_newer=get_newer
 
@@ -1842,7 +1891,7 @@ void={mirror, $
      local_ignore:'',$
      get_patt:'',$
      exclude_patt:'',$
-     no_deletes:boolean(0),$
+     do_deletes:boolean(0),$
      force:boolean(0),$
      no_snapshot:boolean(0),$
      keep_directories:boolean(0),$

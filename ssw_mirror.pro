@@ -25,7 +25,7 @@
 ; Contact     : dzarro@solar.stanford.edu
 ;-
 
-pro ssw_mirror,target,err=err,_ref_extra=extra,restore_mods=restore_mods,run=run
+pro ssw_mirror,target,err=err,_ref_extra=extra,restore_mods=restore_mods,run=run,package=package
 
 common ssw_mirror,latest_version,sav_m,sav_target
 
@@ -37,6 +37,7 @@ if is_blank(ssw) then begin
  return
 endif
 
+if is_blank(target) && is_string(package) then target=package
 if is_blank(target) then begin
  err='Enter directory or package name.'
  mprint,err
