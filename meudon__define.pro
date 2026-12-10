@@ -60,7 +60,7 @@ if count gt 0 then begin
  dy=1.5
  for i=0,count-1 do begin
   id=trim(i)+'-'+self->get(i,/id)
-  self->set,i,dx=dx,dy=dy,/limb,grid=30,id=id,xc=-50
+  self->set,i,dx=dx,dy=dy,/limb,grid=30,id=id
  endfor
 endif
 

@@ -69,7 +69,6 @@ endif
 
 aarr=idl_base64(barr)
 openw,lun,ofile,/get_lun
-aarr=idl_base64(barr)
 printf,lun,'Filename: '+ifile+'; Compressed: ' +trim(compress)
 printf,lun,aarr
 close_lun,lun
