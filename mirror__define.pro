@@ -220,7 +220,7 @@ if ~no_changes then begin
 
 ;-- delete old directories
 
-  if ~self.keep_directories && (self->ocount() gt 0) then self->del_dir,self->old(),_extra=extra
+  if (self->ocount() gt 0) then self->del_dir,self->old(),_extra=extra
 
 ;-- create new directories
 
@@ -250,12 +250,12 @@ if ~self.directory_only then begin
   if main then self->log,'Using results of last file search',_extra=extra 
  endif else begin
  
-  if is_string(self.get_patt) then begin
-   if ~stregex(str_local(self.source,/unix),self.get_patt,/bool) then begin
-  ;  self->log,'Skipping source pattern: '+self.source,_extra=extra
-    goto,skip
-   endif
-  endif
+ ; if is_string(self.get_patt) then begin
+ ; if ~stregex(str_local(self.source,/unix),self.get_patt,/bool) then begin
+;   self->log,'Skipping source pattern: '+self.source,_extra=extra
+ ;   goto,skip
+  ; endif
+  ;endif
  
   self->compare,err=err,_extra=extra
   if is_blank(err) && ~run then self->save_state,_extra=extra,err=err
@@ -744,14 +744,14 @@ self.new_snapshot=boolean(0)
 self.bad_snapshot=boolean(0)
 self->log,'Saved new snapshot: '+sfile,_extra=extra
 
-
 return & end
 ;----------------------------------------------------------------
 ;-- delete defunct directories
 
-pro mirror::del_dir,dir,_ref_extra=extra
+pro mirror::del_dir,dir,_ref_extra=extra,err=err
 
-if ~self.do_deletes then return
+err=''
+if ~self.do_deletes || self.keep_directories then return
 
 chk=where(dir ne '',ocount)
 if (ocount eq 0) then return
@@ -1377,7 +1377,7 @@ dcount=self->dcount()
 if dcount gt 0 then begin
  diff=self->diff()
  if type eq 'file' then item=concat_dir(self.target,file_basename(diff)) else item=diff
- if self.force then mess='Requested ' else mess='Modified '
+ if self.force then mess='Requested target ' else mess='Modified target '
  for i=0,dcount-1 do self->log,mess+type+': '+item[i],_extra=extra
 endif
 
@@ -1416,7 +1416,7 @@ for i=0,count-1 do begin
  
  sock_get,rfile,out=odir,local=local,/disable,err=err,_extra=extra,/no_dir_check,status=status,keep_newer=self.get_newer,no_check=self.force
  stats=[0,1,2,4]
- mstats=['Download failed:','Downloaded:','Download skipped (remote file identical):','Download skipped (target file newer):']+' '+concat_dir(self.target,item)
+ mstats=['Download failed:','Downloaded target file:','Download skipped (source file identical):','Download skipped (target file newer):']+' '+concat_dir(self.target,item)
  mout=''
  schk=where(status eq stats,scount)
  if scount gt 0 then mout=mstats[schk[0]]
