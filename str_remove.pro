@@ -62,7 +62,7 @@ if keyword_set(regex) then begin
 endif else begin
  if fold_case then $
   index=rem_elem(strlowcase(input),strlowcase(elements),scount) else $
-   index=rem_elem(input,elements,scount)
+   index=rem_elem(input,elements,scount) 
 endelse
 
 if scount ne count then begin

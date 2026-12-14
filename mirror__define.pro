@@ -99,6 +99,7 @@ self.hash=hash()
 self.recurse=boolean(1)
 self.do_deletes=boolean(1)
 self.run_keywords=ptr_new(/all)
+self.dlist=ptr_new('',/all)
 self->log,'Initializing mirror object',_extra=extra
 return,1                                                                                          
 end     
@@ -165,7 +166,23 @@ found=boolean(0)
 if run then self->restore_state,found=found,_extra=extra,err=err
    
 if is_blank(err) && found then begin
- if main then self->log,['Using results of last directory search'],_extra=extra 
+ 
+ self->log,['','Using results of last directory search'],_extra=extra,/no_repeat
+ 
+ ;-- skip directories not matching GET_PATT
+
+ dlcount=self->dlcount()
+ if dlcount gt 0 then begin
+  chk=where(self.source eq self->dlist(),count)
+  if count gt 0 then begin
+   self->log,'Mirroring matching directory: '+self.source,_extra=extra,/verb
+  endif else begin
+  ; self->log,'Skipping non-matching directory: '+self.source,_extra=extra,/verb
+   goto,skip
+  endelse
+ 
+ endif
+ 
 endif else begin
 
  if is_string(self.local_ignore) then begin
@@ -247,15 +264,8 @@ if ~self.directory_only then begin
  endif 
  
  if is_blank(err) && found then begin
-  if main then self->log,'Using results of last file search',_extra=extra 
+  self->log,['','Using results of last file search'],_extra=extra,/no_repeat
  endif else begin
- 
- ; if is_string(self.get_patt) then begin
- ; if ~stregex(str_local(self.source,/unix),self.get_patt,/bool) then begin
-;   self->log,'Skipping source pattern: '+self.source,_extra=extra
- ;   goto,skip
-  ; endif
-  ;endif
  
   self->compare,err=err,_extra=extra
   if is_blank(err) && ~run then self->save_state,_extra=extra,err=err
@@ -301,9 +311,10 @@ endif
 
 ;-- recurse to next directory
 
-skip:
+skip: 
 
 if self.recurse then begin
+ dlcount=self->dlcount()
  ucount=self->ucount()
  if ucount gt 0 then begin
   udirs=self->ulist()
@@ -329,6 +340,7 @@ if main then begin
    self->log,'Wrote log file to: '+self.update_log,_extra=extra
   endif
  endif else begin
+  self->match_dlist
   self->log,'Use /run to execute actual mirror',_extra=extra,/verbose
  endelse
 endif
@@ -337,6 +349,31 @@ if arg_present(log) then log=self->get_log()
 
 return
 end
+
+;---------------------------------------------------------------
+;-- find directories that match GET_PATT
+
+pro mirror::match_dlist
+
+if is_blank(self.get_patt) then return
+
+dcount=self->dcount()
+mess=trim2(dcount)+' files matching pattern: '+self.get_patt
+self->log,mess,_extra=extra,/verbose
+
+dlcount=self->dlcount()
+if dlcount gt 0 then begin
+ dirs=str_remove(self->dlist(),self.exclude_patt,/reg,count=dlcount)
+ if dlcount gt 0 then begin
+  chk=where( stregex(dirs,self.get_patt,/bool), dlcount)
+  if dlcount gt 0 then *self.dlist=dirs[chk] else *self.dlist=''
+ endif
+endif
+
+mess=trim2(dlcount)+' directories matching pattern: '+self.get_patt
+self->log,mess,_extra=extra,/verbose
+ 
+return & end
 
 ;---------------------------------------------------------------
 
@@ -885,6 +922,7 @@ endelse
 self->log,['Searching for '+item+' in: '+self.target],_extra=extra 
 
 self->search_url,out,_extra=extra,err=err,count=count
+
 if is_string(err) then return
 if count gt 0 then if self.do_directory then self->set,sdirs=out else self->set,sfiles=out
 
@@ -925,12 +963,11 @@ err='' & count=0l & out=''
 sock_search,self.source,out,_extra=extra,err=err,count=count,/no_check,$
  directory=self.do_directory,cache=~self.do_directory,listing=listing
 
-if ~self.do_directory then begin
- if is_string(err) then self->log,err,_extra=extra,/error
- self->set,slist=listing 
-endif
-
+if ~self.do_directory then self->set,slist=listing 
+if is_string(err) then self->log,err,_extra=extra,/error
 if count eq 0 then out=''
+
+if self.do_directory && (count gt 0) then self->update_dlist,[self.source,out]
 
 return & end
 
@@ -1056,6 +1093,30 @@ return,self->ptr_value(self.slist)
 
 end
 
+;--------------------------------------------------------------
+function mirror::dlist
+
+return,self->ptr_value(self.dlist)
+
+end
+
+;---------------------------------------------------------------
+pro mirror::update_dlist,dir
+
+if is_blank(dir) || is_blank(self.get_patt) then return
+
+dlcount=self->dlcount()
+dlist=self->dlist()
+dir=trim2(dir)
+keep=str_remove(dir,dlist,count=count)
+
+if count gt 0 then begin
+ if dlcount eq 0 then dlist=temporary(keep) else dlist=[temporary(dlist),temporary(keep)]
+ *self.dlist=dlist
+endif
+
+return & end
+
 ;---------------------------------------------------------------
 function mirror::tfiles
 
@@ -1144,6 +1205,13 @@ return,ocount
 end
 
 ;------------------------------------------------------------------
+function mirror::dlcount
+
+chk=where(self->dlist() ne '',dlcount)
+return,dlcount
+end
+
+;------------------------------------------------------------------
 function mirror::dcount
 
 chk=where(self->diff() ne '',dcount)
@@ -1211,8 +1279,6 @@ if self.do_directory then begin
   if ucount eq 1 then ulist=ulist[0]
  endif
  
- ;if is_string(self.get_patt) then stop,1
- 
  self->set,ulist=ulist
 endif
 
@@ -1235,7 +1301,7 @@ if ~self.do_directory then begin
    if is_string(self.get_patt) then begin
     dcount=0L
     if scount gt 0 then chk=where(stregex(sbout,self.get_patt,/bool),dcount)
-	if dcount gt 0 then self->set,diff=sout[chk] else self->log,'No files matching pattern: '+self.get_patt,_extra=extra
+	if dcount gt 0 then self->set,diff=sout[chk] ; else self->log,'No files matching pattern: '+self.get_patt,_extra=extra
     return
    endif
    
@@ -1444,7 +1510,8 @@ pro mirror::set,target=target,source=source,do_directory=do_directory,$
                 err=err,local_ignore=local_ignore,directory_only=directory_only,$
                 get_patt=get_patt,do_deletes=do_deletes,force=force,no_snapshot=no_snapshot,$
                 keep_directories=keep_directories,update_log=update_log,keep_links=keep_links,get_newer=get_newer,$
-                exclude_patt=exclude_patt,new=new,old=old,diff=diff,ulist=ulist,slist=slist,recurse=recurse
+                exclude_patt=exclude_patt,new=new,old=old,diff=diff,ulist=ulist,slist=slist,$
+				recurse=recurse
           
 err=''
 if isa(source,/string) then begin
@@ -1496,6 +1563,7 @@ if isa(old,/string) then *self.old=old
 if isa(diff,/string) then *self.diff=diff
 if isa(ulist,/string) then *self.ulist=ulist
 if isa(slist,/string) then *self.slist=slist
+ 
 if is_string(log,/blank) then *self.log=log
 
 if is_string(local_ignore,/blank) then self.local_ignore=self->unify(local_ignore)
@@ -1556,7 +1624,7 @@ if keyword_set(error) then begin
  caller=get_caller(prev_caller=prev_caller)
  if keyword_set(previous) then ocaller=prev_caller else ocaller=caller
  output=ocaller+': '+input
- overbose=boolean(1)
+ overbose=1b
 endif else begin
  output=input
  overbose=keyword_set(verbose)
@@ -1765,7 +1833,7 @@ return & end
 pro mirror::cleanup
 
 ptr_free,self.tdirs,self.sdirs,self.sfiles,self.tfiles,self.log,$
- self.new,self.old,self.diff,self.ulist,self.slist,self.run_keywords
+ self.new,self.old,self.diff,self.ulist,self.slist,self.run_keywords,self.dlist
 obj_destroy,self.file_cache
 obj_destroy,self.dir_cache
 obj_destroy,self.hash
@@ -1821,6 +1889,7 @@ void={mirror, $
 	 hash:hash(),$
 	 directory_only:boolean(0),$
 	 run_keywords:ptr_new(),$
+	 dlist:ptr_new(),$
      inherits dotprop,inherits gen }
 
 return                                                                                            

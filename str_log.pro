@@ -23,6 +23,7 @@
 ;
 ; History     : 16 January 2019, Zarro (ADNET) - written
 ;               18 November 2025, Zarro (Consultant/Retired) - removed ambiguous QUIET keyword
+;               14 December 2026, Zarro (Consultant/Retired) - fixed bug with removing spaces in iput
 ;
 ; Contact     : dzarro@solar.stanford.edu
 ;-
@@ -35,9 +36,10 @@ loud=keyword_set(verbose)
 if keyword_set(init) then delvarx,log
 if ~is_string(input,/blank) then return
 
+item=input[uniq(input)]
 if keyword_set(no_repeat) then begin
- item=input[uniq(input)]
- item=str_remove(item,log)
+ ilog=rem_blanks(log)
+ if is_string(ilog) then item=str_remove(item,ilog)
  if is_blank(item) then delvarx,item
 endif else item=input
 
