@@ -23,7 +23,7 @@
 ;
 ; History     : 16 January 2019, Zarro (ADNET) - written
 ;               18 November 2025, Zarro (Consultant/Retired) - removed ambiguous QUIET keyword
-;               14 December 2026, Zarro (Consultant/Retired) - fixed bug with removing spaces in iput
+;               14 December 2026, Zarro (Consultant/Retired) - fixed bug with removing spaces in input
 ;
 ; Contact     : dzarro@solar.stanford.edu
 ;-
