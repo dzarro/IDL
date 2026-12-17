@@ -90,7 +90,6 @@ self.new=ptr_new('',/all)
 self.old=ptr_new('',/all)
 self.diff=ptr_new('',/all)
 self.ulist=ptr_new('',/all)
-self.slist=ptr_new('',/all)
 self.log=ptr_new('',/all)
 self->set,source=source,target=target,_extra=extra
 self.file_cache=hash()
@@ -100,7 +99,7 @@ self.recurse=boolean(1)
 self.do_deletes=boolean(1)
 self.run_keywords=ptr_new(/all)
 self.dlist=ptr_new('',/all)
-self->log,'Initializing mirror object',_extra=extra
+self->log,'Initializing Mirror',_extra=extra
 return,1                                                                                          
 end     
 
@@ -120,7 +119,7 @@ main=~stregex(get_caller(),'\:\:mirror',/fold,/bool)
 if main then stime=anytim2tai(!stime)
 
 run=keyword_set(run)
-if run then begin
+if run && main then begin
  if ~ptr_exist(self.run_keywords) then begin
   if is_struct(extra) then keys=extra else keys=''
   self.run_keywords=ptr_new(keys,/all)
@@ -152,6 +151,18 @@ if main then begin
  if file_basename(self.source) ne file_basename(self.target) then begin
   self->log,'Warning => source and target names have different last directory names',_extra=extra,/verbose
  endif
+ 
+ if is_string(self.get_patt) then begin
+  self->log,['Assembling list of directories',''],_extra=extra,/verbose
+  sock_directory,self.source,sdirs
+  *self.dlist=sdirs
+  chk=where(stregex(sdirs,self.get_patt,/bool),count)
+  if count gt 0 then begin
+   sdirs=sdirs[chk]
+   
+  endif
+ endif
+ 
 endif
 
 if ~keyword_set(append) then self->set,log=''
@@ -162,26 +173,12 @@ self->set,/do_directory
 
 ;-- recover last directory search state
 
-found=boolean(0)
+found=0b
 if run then self->restore_state,found=found,_extra=extra,err=err
    
 if is_blank(err) && found then begin
  
  self->log,['','Using results of last directory search'],_extra=extra,/no_repeat
- 
- ;-- skip directories not matching GET_PATT
-
- dlcount=self->dlcount()
- if dlcount gt 0 then begin
-  chk=where(self.source eq self->dlist(),count)
-  if count gt 0 then begin
-   self->log,'Mirroring matching directory: '+self.source,_extra=extra,/verb
-  endif else begin
-  ; self->log,'Skipping non-matching directory: '+self.source,_extra=extra,/verb
-   goto,skip
-  endelse
- 
- endif
  
 endif else begin
 
@@ -258,7 +255,7 @@ if ~self.directory_only then begin
   
 ;-- recover last scan search state
 
- found=boolean(0)
+ found=0b
  if run then begin
   self->restore_state,found=found,_extra=extra,err=err
  endif 
@@ -283,9 +280,7 @@ if ~self.directory_only then begin
 ;-- process files
  
  if ~no_changes then begin
- 
-  self.new_snapshot=boolean(0)
-  
+   
   if ~run then self->changes,_extra=extra
 
   if run then begin
@@ -314,13 +309,14 @@ endif
 skip: 
 
 if self.recurse then begin
+
  dlcount=self->dlcount()
  ucount=self->ucount()
  if ucount gt 0 then begin
   udirs=self->ulist()
   ubdirs=file_basename(udirs)
   sdirs=self.source+'/'+ubdirs
-  tdirs=concat_dir(self.target,ubdirs)
+  tdirs=concat_dir(self.target,ubdirs) 
   for i=0,ucount-1 do begin 
    self->set,source=sdirs[i],target=tdirs[i],err=err
    if is_string(err) then continue
@@ -340,7 +336,6 @@ if main then begin
    self->log,'Wrote log file to: '+self.update_log,_extra=extra
   endif
  endif else begin
-  self->match_dlist
   self->log,'Use /run to execute actual mirror',_extra=extra,/verbose
  endelse
 endif
@@ -349,31 +344,6 @@ if arg_present(log) then log=self->get_log()
 
 return
 end
-
-;---------------------------------------------------------------
-;-- find directories that match GET_PATT
-
-pro mirror::match_dlist
-
-if is_blank(self.get_patt) then return
-
-dcount=self->dcount()
-mess=trim2(dcount)+' files matching pattern: '+self.get_patt
-self->log,mess,_extra=extra,/verbose
-
-dlcount=self->dlcount()
-if dlcount gt 0 then begin
- dirs=str_remove(self->dlist(),self.exclude_patt,/reg,count=dlcount)
- if dlcount gt 0 then begin
-  chk=where( stregex(dirs,self.get_patt,/bool), dlcount)
-  if dlcount gt 0 then *self.dlist=dirs[chk] else *self.dlist=''
- endif
-endif
-
-mess=trim2(dlcount)+' directories matching pattern: '+self.get_patt
-self->log,mess,_extra=extra,/verbose
- 
-return & end
 
 ;---------------------------------------------------------------
 
@@ -390,8 +360,8 @@ if n_elements(extra) eq 0 then dextra='' else dextra=extra
 
 err=''
 state={new:self->new(),old:self->old(),diff:self->diff(),ulist:self->ulist(),$
-       target:self.target,source:self.source,slist:self->slist(),extra:dextra,$
-	   bad_snapshot:self.bad_snapshot} 
+       target:self.target,source:self.source,extra:dextra,$
+	   new_snapshot:self.new_snapshot} 
 
 update_hash,self.hash,self->key(),state,_extra=extra,err=err ; ,/no_copy
 
@@ -406,7 +376,7 @@ end
 pro mirror::restore_state,found=found,_extra=extra,err=err
 
 err=''
-found=boolean(0)
+found=0b
 
 update_hash,self.hash,self->key(),state,_extra=extra,err=err,/get
 
@@ -419,9 +389,9 @@ if is_string(err) || ~is_struct(state) then begin
 endif
 
 if self->same_state(state,_extra=extra) then begin
- self->set,new=state.new,old=state.old,diff=state.diff,ulist=state.ulist,slist=state.slist
- self.bad_snapshot=state.bad_snapshot
- found=boolean(1)
+ self->set,new=state.new,old=state.old,diff=state.diff,ulist=state.ulist
+ self.new_snapshot=state.new_snapshot
+ found=1b
 endif else begin
  err='Corrupted previous scan '+item+' results'
  self->log,err,_extra=extra,/error
@@ -446,7 +416,9 @@ if ~is_struct(state.extra) then return
 
 if ptr_exist(self.run_keywords) then begin
  over=*self.run_keywords
+ exclude=['get_patt','exclude_patt','ignore_patt']
  if is_struct(over) then fover=fix_extra(over,state.extra)
+ if is_struct(fover) then fover=rem_tag(fover,exclude)
 endif
 
 struct_assign,state.extra,self,/nozero
@@ -461,7 +433,7 @@ end
 
 function mirror::same_state,state,_extra=extra
 
-if ~is_struct(state) then return,boolean(0)
+if ~is_struct(state) then return,0b
 
 same=(state.target eq self.target) && (state.source eq self.source)
     	 
@@ -507,7 +479,7 @@ function mirror::snap_have,_ref_extra=extra,err=err
 
 err=''
 sfile=self->snap_file()
-chk=file_test(sfile)
+chk=file_test(sfile,/reg)
 if ~chk then begin
  err='Missing snapshot file'
  self->log,err,_extra=extra,/error
@@ -516,6 +488,34 @@ endif
 return,chk
 end
 
+;------------------------------------------------------------------------------------------
+;-- extract file names from URL listing 
+
+function mirror::extract,listing,count=count
+
+files=''
+count=0
+
+spec='[^\/\?\:\=\;\,\\]+'
+delim=''
+
+sdate='> *([0-9]{4}-[0-9]{2}-[0-9]{2} *[0-9]{2}:[0-9]{2}) *<'
+chk1=stregex(listing,'<a href="('+spec+')'+delim+'">'+spec+delim+'</a>.+'+sdate+'.+',/ext,/sub)
+
+files=trim2(comdim2(chk1[1,*]))
+dates=trim2(comdim2(chk1[2,*])) 
+chk2=where(files ne '' and dates ne '',count)
+nlist=n_elements(listing)
+
+if count eq 0 then files='' else begin
+ if count lt nlist then files=files[chk2] 
+ files=ascii_decode(files)
+endelse
+
+files=comdim2(files,/no_copy)
+
+return,files & end
+ 
 ;---------------------------------------------------------------
 ;-- check if source and directory snapshots are different
 
@@ -525,7 +525,6 @@ err=''
 diff=''
 if ~self->snap_have(err=err,_extra=extra) then return
 
-self.bad_snapshot=boolean(0)
 sfile=self->snap_file()
 error=0
 catch,error
@@ -533,7 +532,7 @@ if (error ne 0) then begin
  err=err_state()
  catch,/cancel
  message,/reset
- self.bad_snapshot=boolean(1)
+ self.new_snapshot=boolean(1)
  self->log,err,_extra=extra,/error
  return
 endif
@@ -542,17 +541,15 @@ restore,sfile
 if (n_elements(snap_source_sav) eq 0) || (n_elements(snap_target_sav) eq 0) then begin
  err='Missing components in snapshot file'
  self->log,err,_extra=extra,/error
- self.bad_snapshot=boolean(1)
+ self.new_snapshot=boolean(1)
  return
 endif
 
 ;-- compare with latest saved snapshots
 
-source=self.source & target=self.target
-
 ;-- get current source snapshot
 
-self->snap_url,snap_source,err=err,_extra=extra,count=scount,/cache
+self->snap_url,snap_source,err=err,_extra=extra,count=scount
 if is_string(err) || (scount eq 0) then return
 
 ;-- get current target snapshot
@@ -569,10 +566,11 @@ same_target=array_equal(snap_target,snap_target_sav)
 
 dsfiles=''
 if ~same_source then begin
+ self.new_snapshot=boolean(1)
  dsource=str_difference(snap_source,snap_source_sav,count=dscount)
  if dscount gt 0 then begin
-  dsfiles=stregex(dsource,'\"\>([^\>]+)\<\/a\>',/sub,/extract)
-  dsfiles=reform(dsfiles[1,*],/over)
+  dsfiles=self->extract(dsource,count=dscount)
+  if dscount gt 0 then for i=0,dscount-1 do self->log,'Unmatched source file: '+dsfiles[i],_extra=extra,1
  endif
 endif
 
@@ -580,21 +578,20 @@ endif
 
 dtfiles=''
 if ~same_target then begin
+ self.new_snapshot=boolean(1)
  dtarget=str_difference(snap_target,snap_target_sav,count=dtcount)
  if dtcount gt 0 then begin
-  dtlist=strsplit(dtarget,'|',/extract)
-  if is_list(dtlist) then begin
-   dtarray=dtlist.toarray()
-   dtfiles=dtarray[*,0]
-  endif else dtfiles=dtlist[0]
+  dtlist=stregex(dtarget,'([^|]+)\|([^|]+)\|([^|]+)',/sub,/ext)
+  dtfiles=dtlist[1,*]
+  dtfiles=comdim2(dtfiles,/no_copy)
   dtfiles=self->snap_remove(dtfiles)
   dtfiles=file_basename(dtfiles)
+  for i=0,n_elements(dtfiles)-1 do self->log,'Unmatched target file: '+dtfiles[i],_extra=extra,1
  endif 
 endif
 
 ncount=self->ncount()
 ocount=self->ocount()
-
 tfiles=[temporary(dsfiles),temporary(dtfiles)]
 dfiles=rem_blanks(get_uniq(tfiles),count=dcount)
 
@@ -602,7 +599,7 @@ if dcount gt 0 then begin
  if (ncount gt 0) then dfiles=str_remove(dfiles,file_basename(self->new()),count=dcount)
  if (ocount gt 0) then dfiles=str_remove(dfiles,file_basename(self->old()),count=dcount)
  if dcount eq 1 then dfiles=dfiles[0]
- if dcount gt 0 then diff=source+'/'+file_basename(dfiles)
+ if dcount gt 0 then diff=self.source+'/'+file_basename(dfiles)
  self->log,['Source and target have different snapshots'],_extra=extra
 endif else self->log,['Source and target have identical snapshots'],_extra=extra,1
 
@@ -648,14 +645,15 @@ if keyword_set(clear_cache) then begin
 endif
  
 caller=get_caller()
-if files_requested then self->log,caller+' requesting files',_extra=extra,1
-if dirs_requested then self->log,caller+' requesting dirs',_extra=extra,1
+
+if files_requested then item='files' else item='directories'
+self->log,caller+' requesting '+item,_extra=extra,1
 
 ;-- check caches if requested
 
 if keyword_set(cache) then begin
  if self.file_cache->haskey(sdir) && self.dir_cache->haskey(sdir) then begin
-  self->log,caller+' restoring from cache using key value: '+sdir,_extra=extra,1
+  self->log,caller+' restoring '+item+' from cache using key value: '+sdir,_extra=extra,1
   
   if files_requested then begin
    files=(self.file_cache[sdir])[0]
@@ -699,7 +697,7 @@ files=self->snap_remove(files,count=fcount)
 ;-- update caches
 
 self.file_cache[sdir]=empty_list
- self.dir_cache[sdir]=empty_list
+self.dir_cache[sdir]=empty_list
 
 if fcount gt 0 then begin
  if files_requested then $
@@ -716,24 +714,17 @@ endif
 return & end
 
 ;-------------------------------------------------------------
-;-- get snapshot of URL
+;-- get snapshot of source
 
 pro mirror::snap_url,listing,_ref_extra=extra,count=count
 
-err='' & count=0
-
-listing=self->slist()
-if listing[0] eq 'No data' then begin
- listing=''
- return
-endif
-
+sock_list,self.source,listing,_extra=extra,/cache,/no_check
 count=n_elements(listing)
 
 return & end
 
 ;-----------------------------------------------------------
-;-- get snapshot of directory
+;-- get snapshot of target
 
 pro mirror::snap_dir,listing,_ref_extra=extra,count=count
 
@@ -760,7 +751,7 @@ pro mirror::snap_save,err=err,_ref_extra=extra
 
 err=''
 
-save=self.new_snapshot || ~self->snap_have() || self.bad_snapshot
+save=self.new_snapshot || ~self->snap_have()
 if ~save then return
 
 source=self.source & target=self.target
@@ -770,7 +761,7 @@ if is_blank(source) || is_blank(target) then return
 
 sfile=self->snap_file()
 
-self->snap_url,snap_source_sav,err=err,_extra=extra,/cache
+self->snap_url,snap_source_sav,err=err,_extra=extra
 if is_string(err) then return
 
 self->snap_dir,snap_target_sav,err=err,_extra=extra,cache=0
@@ -778,7 +769,7 @@ if is_string(err) then return
 
 save,file=sfile,snap_source_sav,snap_target_sav
 self.new_snapshot=boolean(0)
-self.bad_snapshot=boolean(0)
+
 self->log,'Saved new snapshot: '+sfile,_extra=extra
 
 return & end
@@ -810,7 +801,7 @@ return & end
 
 function mirror::ignore,item
 
-if is_blank(self.local_ignore) || is_blank(item) then return,boolean(0)
+if is_blank(self.local_ignore) || is_blank(item) then return,0b
 
 titem=self->convert(item)
 
@@ -880,6 +871,7 @@ err=''
 
 ;-- search files/directories
 
+
 self->search,_extra=extra,err=err
 if is_string(err) then return
 
@@ -914,6 +906,17 @@ endif
 
 self->set,tdirs='',tfiles='',sdirs='',sfiles=''
 
+;-- Extract source patterns 
+
+ready=0b
+if is_string(self.get_patt) && ready then begin
+ chk=where(stregex(self.source,self.get_patt,/bool),count)
+ if count eq 0 then begin
+  err='Skipping'
+  return
+ endif
+endif 
+
 if self.do_directory then begin
  item='directories' & space=' '
 endif else begin
@@ -937,7 +940,7 @@ return & end
 
 function mirror::is_url,var
 
-if is_blank(var) || (n_elements(var) ne 1) then return,boolean(0)
+if is_blank(var) || (n_elements(var) ne 1) then return,0b
 
 return,stregex(var,'^http',/bool)
 
@@ -957,17 +960,14 @@ return & end
 ;--------------------------------------------------------------------
 ;-- search URL
 
-pro mirror::search_url,out,count=count,_ref_extra=extra,err=err,listing=listing
+pro mirror::search_url,out,count=count,_ref_extra=extra,err=err
 err='' & count=0l & out=''
 
 sock_search,self.source,out,_extra=extra,err=err,count=count,/no_check,$
- directory=self.do_directory,cache=~self.do_directory,listing=listing
+ directory=self.do_directory,/cache 
 
-if ~self.do_directory then self->set,slist=listing 
 if is_string(err) then self->log,err,_extra=extra,/error
 if count eq 0 then out=''
-
-if self.do_directory && (count gt 0) then self->update_dlist,[self.source,out]
 
 return & end
 
@@ -1026,8 +1026,8 @@ if is_string(self.exclude_patt) then begin
   out=str_remove(snames,self.exclude_patt,_extra=extra,/regex,count=count,index=index,rcount=rcount,rindex=rindex)
   if direct then item='directories' else item='files'
   if rcount gt 0 then begin
-   self->log,'Following '+item+' will be excluded: ',_extra=extra
-   self->log,slist[rindex],_extra=extra
+   self->log,'Following '+item+' will be excluded: ',_extra=extra,/verbose
+   self->log,slist[rindex],_extra=extra,/verbose
   endif
   if count lt scount then begin
    if count gt 0 then slist=slist[index]else slist=''
@@ -1087,35 +1087,12 @@ return,self->ptr_value(self.ulist)
 end
 
 ;--------------------------------------------------------------
-function mirror::slist
-
-return,self->ptr_value(self.slist)
-
-end
-
-;--------------------------------------------------------------
 function mirror::dlist
 
 return,self->ptr_value(self.dlist)
 
 end
 
-;---------------------------------------------------------------
-pro mirror::update_dlist,dir
-
-if is_blank(dir) || is_blank(self.get_patt) then return
-
-dlcount=self->dlcount()
-dlist=self->dlist()
-dir=trim2(dir)
-keep=str_remove(dir,dlist,count=count)
-
-if count gt 0 then begin
- if dlcount eq 0 then dlist=temporary(keep) else dlist=[temporary(dlist),temporary(keep)]
- *self.dlist=dlist
-endif
-
-return & end
 
 ;---------------------------------------------------------------
 function mirror::tfiles
@@ -1321,7 +1298,7 @@ if ~self.do_directory then begin
 
    if ~self.no_snapshot && self->snap_have() then begin
     stime=file_time(self->snap_file())
-    self->log,'Checking last snapshot taken at '+stime+' in: '+self.target,_extra=extra,1
+   ; self->log,'Checking last snapshot taken at '+stime+' in: '+self.target,_extra=extra,1
     self->snap_compare,diff,_extra=extra,err=err
 	
     if is_blank(err) then begin
@@ -1423,7 +1400,7 @@ endif
 
 if ocount gt 0 then begin
  old=self->old()
- pecho=boolean(1)
+ pecho=1b
  if pecho then begin
   for i=0,ocount-1 do begin
    lchk=is_link(old[i])
@@ -1487,7 +1464,8 @@ for i=0,count-1 do begin
  schk=where(status eq stats,scount)
  if scount gt 0 then mout=mstats[schk[0]]
  
- if is_blank(err) && (schk[0] eq 1) then self.new_snapshot=boolean(1)
+ if is_string(err) || (schk[0] eq 1) then self.new_snapshot=boolean(1)
+ 
  self->log,mout,_extra=extra
  if is_blank(err) then begin
   alocal=ascii_decode(local)
@@ -1510,7 +1488,7 @@ pro mirror::set,target=target,source=source,do_directory=do_directory,$
                 err=err,local_ignore=local_ignore,directory_only=directory_only,$
                 get_patt=get_patt,do_deletes=do_deletes,force=force,no_snapshot=no_snapshot,$
                 keep_directories=keep_directories,update_log=update_log,keep_links=keep_links,get_newer=get_newer,$
-                exclude_patt=exclude_patt,new=new,old=old,diff=diff,ulist=ulist,slist=slist,$
+                exclude_patt=exclude_patt,new=new,old=old,diff=diff,ulist=ulist,$
 				recurse=recurse
           
 err=''
@@ -1562,7 +1540,6 @@ if isa(new,/string) then *self.new=new
 if isa(old,/string) then *self.old=old
 if isa(diff,/string) then *self.diff=diff
 if isa(ulist,/string) then *self.ulist=ulist
-if isa(slist,/string) then *self.slist=slist
  
 if is_string(log,/blank) then *self.log=log
 
@@ -1656,8 +1633,8 @@ pro mirror::reset
 *self.diff=''
 *self.new=''
 *self.old=''
-*self.slist=''
 *self.ulist=''
+*self.dlist=''
 
 return & end
 
@@ -1833,7 +1810,7 @@ return & end
 pro mirror::cleanup
 
 ptr_free,self.tdirs,self.sdirs,self.sfiles,self.tfiles,self.log,$
- self.new,self.old,self.diff,self.ulist,self.slist,self.run_keywords,self.dlist
+ self.new,self.old,self.diff,self.ulist,self.run_keywords,self.dlist
 obj_destroy,self.file_cache
 obj_destroy,self.dir_cache
 obj_destroy,self.hash
@@ -1883,8 +1860,6 @@ void={mirror, $
      site:'',$
      file_cache:hash(),$
      dir_cache:hash(),$
-     slist:ptr_new(),$
-	 bad_snapshot:boolean(0),$
 	 new_snapshot:boolean(0),$
 	 hash:hash(),$
 	 directory_only:boolean(0),$

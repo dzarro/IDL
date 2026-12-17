@@ -48,32 +48,37 @@
 ;               - improved error propagation via keyword inheritance
 ;                11-July-2025, Zarro (Retired)
 ;               - added check for gzip encoded response output
+;                15-December-2026, Zarro (Consultant/Retired)
+;               - replaced FIFO with faster HASH
 ;
 ; Contact     : dzarro@solar.stanford.edu
 ;-
 
 pro sock_list_new,url,output,_ref_extra=extra,err=err,no_check=no_check,$
-              cache=cache,clear_cache=clear_cache
+              cache=cache,clear_cache=clear_cache,used_browser=used_browser,status=status
 
-common sock_list,fifo
+common sock_list,store
 forward_function zlib_uncompress
 err=''
 output=''
+used_browser=0b
+status=0b
 
 if ~is_url(url,_extra=extra,/scalar,err=err) then return
 
 ;-- cache for list results
 
-if ~obj_valid(fifo) then fifo=obj_new('fifo')
-if keyword_set(clear_cache) then if obj_valid(fifo) then obj_destroy,fifo
+if ~is_hash(store) then store=hash()
+if keyword_set(clear_cache) then if is_hash(store) then obj_destroy,store
 
 cache=keyword_set(cache)
 
 if cache then begin
- last=fifo->get(url,status=status)
+ update_hash,store,url,last,/get,status=status
  if status then begin
   output=last
   if (n_params() eq 1) then if is_string(output) then print,output
+ ; mprint,'Restoring '+url+' from cache',_extra=extra
   return
  endif
 endif
@@ -83,7 +88,7 @@ endif
 if is_ftp(url) then begin
  sock_dir_ftp,url,output,err=err,_extra=extra
  if (n_params() eq 1) then if is_string(output) then print,output
- if is_blank(err) then fifo->set,url,output
+ if is_blank(err) then update_hash,store,url,output,status=status
  return
 endif
 
@@ -116,6 +121,8 @@ endif
   
 ;-- list URL 
 
+;mprint,'Searching '+url,_extra=extra
+
 ourl=obj_new('idlneturl2',durl,_extra=extra,browser=used_browser)
 output = ourl->Get(/buffer)    
 
@@ -137,6 +144,7 @@ endif
 if is_string(encoding) then if encoding eq 'gzip' then output=zlib_uncompress(output,/gzip) 
 output=buff2arr(output)
 if (n_params() eq 1) then if is_string(output) then print,output
-fifo->set,url,output
+
+update_hash,store,url,output,status=status
 
 return & end  
