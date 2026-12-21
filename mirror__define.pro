@@ -140,7 +140,7 @@ if main then begin
  self->log,['','Mirroring '+self.source+' => '+self.target],_extra=extra,/verbose
 
  if file_basename(self.source) ne file_basename(self.target) then begin
-  self->log,'Warning => source and target names have different last directory names',_extra=extra,/verbose
+  self->log,'Warning => source and target have different last directory names',_extra=extra,/verbose
  endif
  
  ;-- mirror sources matching GET_PATT
@@ -203,9 +203,7 @@ if is_string(err) then begin
 endif
 
 no_changes=self->no_changes()
-if ~run then begin
- if no_changes then self->log,'No directory changes',_extra=extra,/verbose
-endif
+if ~run && no_changes then self->log,'No directory changes',_extra=extra,/verbose
 
 if run then begin
  odir=self.target
@@ -219,7 +217,7 @@ if run then begin
 endif
 
 if ~no_changes then begin
- if ~run then self->changes,_extra=extra
+ if ~run then  self->changes,_extra=extra
  if run then begin
 
 ;-- delete old directories
@@ -300,7 +298,6 @@ skip:
 
 if self.recurse then begin
 
- dlcount=self->dlcount()
  ucount=self->ucount()
  if ucount gt 0 then begin
   udirs=self->ulist()
@@ -680,7 +677,7 @@ self.dir_cache[sdir]=empty_list
 self->log,caller+' calling FILE_SEARCH on '+sdir,_extra=extra,1
 path=concat_dir(sdir,'*')
 
-listing=file_search(path,count=count,/fully_qualify,/expand_environment,/match_initial_dot,/nosort)
+listing=file_search(path,count=count,/fully_qualify,/match_initial_dot,/nosort)
 
 if count eq 0 then return
 
@@ -1018,8 +1015,8 @@ if is_string(self.exclude_patt) then begin
   out=str_remove(snames,self.exclude_patt,_extra=extra,/regex,count=count,index=index,rcount=rcount,rindex=rindex)
   if direct then item='directories' else item='files'
   if rcount gt 0 then begin
-   self->log,'Following '+item+' will be excluded: ',_extra=extra,/verbose
-   self->log,slist[rindex],_extra=extra,/verbose
+   self->log,'Following '+item+' will be excluded: ',_extra=extra
+   self->log,slist[rindex],_extra=extra
   endif
   if count lt scount then begin
    if count gt 0 then slist=slist[index]else slist=''

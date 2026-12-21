@@ -51,27 +51,26 @@ if is_string(err) then begin
  return
 endif
 
-otarget=target
-
 if keyword_set(run) then begin
- if obj_valid(sav_m) && is_string(sav_target) then begin
-  if sav_target eq target then m=sav_m else mprint,'Ignoring last scan as target changed from before /run.'
+ if obj_valid(sav_m) then begin
+  if is_string(sav_target) then ok=sav_target eq target else ok=0b
+  if ~ok then begin
+   mprint,'Ignoring last scan as target changed from before /run',_extra=extra
+   obj_destroy,sav_m
+  endif 
  endif 
 endif else begin
  if obj_valid(sav_m) then obj_destroy,sav_m
 endelse
 
-if ~obj_valid(m) then m=obj_new('mirror',_extra=extra)
+if ~obj_valid(sav_m) then sav_m=obj_new('mirror',_extra=extra)
  
-if use_package then m->mirror,target,_extra=extra,err=err,run=run else $
- m->mirror,source,target,_extra=extra,err=err,run=run
+if use_package then sav_m->mirror,target,_extra=extra,err=err,run=run else $
+ sav_m->mirror,source,target,_extra=extra,err=err,run=run
 
 if keyword_set(run) then begin
  if obj_valid(sav_m) then obj_destroy,sav_m 
-endif else begin
- sav_m=obj_clone(m) & sav_target=otarget
-endelse
-
-obj_destroy,m
+ sav_target=''
+endif else sav_target=target
 
 return & end
