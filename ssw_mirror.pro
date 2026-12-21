@@ -28,7 +28,7 @@
 
 pro ssw_mirror,target,err=err,_ref_extra=extra,run=run,package=package
 
-common ssw_mirror,latest_version,sav_m,sav_target
+common ssw_mirror,sav_m,sav_target
 
 err=''
 ssw=chklog('SSW')

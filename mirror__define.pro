@@ -75,7 +75,7 @@
 ;                19-November-2026 (Consultant/Retired)
 ;                 - fixed bugs with LOCAL_IGNORE, updating snapshot files, and saving/restoring run states
 ;                 9-December-2026 (Consultant/Retired)
-;                  - corrected behavior of GET_PATT and FORCE keywords
+;                 - corrected behavior of GET_PATT and FORCE keywords
 ;
 ;Contact       : dzarro@solar.stanford.edu
 ;------------------------------------------------------------------
@@ -97,8 +97,6 @@ self.dir_cache=hash()
 self.hash=hash()
 self.recurse=boolean(1)
 self.do_deletes=boolean(1)
-self.run_keywords=ptr_new(/all)
-self.dlist=ptr_new('',/all)
 self->log,'Initializing Mirror',_extra=extra
 return,1                                                                                          
 end     
@@ -117,14 +115,7 @@ pro mirror::mirror,source,target,_extra=extra,err=err,run=run,$
 err=''
 main=~stregex(get_caller(),'\:\:mirror',/fold,/bool) 
 if main then stime=anytim2tai(!stime)
-
 run=keyword_set(run)
-if run && main then begin
- if ~ptr_exist(self.run_keywords) then begin
-  if is_struct(extra) then keys=extra else keys=''
-  self.run_keywords=ptr_new(keys,/all)
- endif
-endif
 
 self->reset
 
@@ -140,29 +131,28 @@ endif
 ;-- save initial object state
 
 temp=obj_struct(self)
-
 if exist(extra) then extra=fix_extra(extra,temp)
 
 self->set,source=source,target=target,_extra=extra,err=err
 if is_string(err) then return
- 
+
 if main then begin
  self->log,['','Mirroring '+self.source+' => '+self.target],_extra=extra,/verbose
+
  if file_basename(self.source) ne file_basename(self.target) then begin
   self->log,'Warning => source and target names have different last directory names',_extra=extra,/verbose
  endif
  
+ ;-- mirror sources matching GET_PATT
+ 
  if is_string(self.get_patt) then begin
-  self->log,['Assembling list of directories',''],_extra=extra,/verbose
-  sock_directory,self.source,sdirs
-  *self.dlist=sdirs
-  chk=where(stregex(sdirs,self.get_patt,/bool),count)
-  if count gt 0 then begin
-   sdirs=sdirs[chk]
-   
+  chk=stregex(get_caller(),'\:\:pattern',/fold,/bool)
+  if ~chk then begin
+   self->pattern,_extra=extra,err=err,run=run,count=count
+   if count ne 0 then return else self->log,['Trying to search for files matching: '+self.get_patt,''],_extra=extra
   endif
  endif
- 
+
 endif
 
 if ~keyword_set(append) then self->set,log=''
@@ -345,6 +335,47 @@ if arg_present(log) then log=self->get_log()
 return
 end
 
+;-----------------------------------------------------------------------------------------------
+;-- find all sources matching GET_PATT
+
+pro mirror::match_pattern,sources,targets,count=count,_extra=extra
+
+sources='' & targets='' & count=0
+
+self->log,'Assembling list of subdirectories for '+self.source,_extra=extra
+sock_directory,self.source,sdirs,count=count
+if count eq 0 then begin
+ self->log,'No source subdirectories found',_extra=extra
+ return
+endif
+
+chk=where(stregex(sdirs,self.get_patt,/bool),count)
+if count eq 0 then begin
+ self->log,'No source directories matching: '+self.get_patt,_extra=extra
+ return
+endif
+   
+sources=sdirs[chk]
+targets=str_repv(sources,self.source,self.target)
+if is_windows() then targets=str_repv(targets,'/',get_delim()) else $
+ targets=str_repv(targets,'\',get_delim())
+ 
+return & end
+
+;-----------------------------------------------------------------------------------------------
+pro mirror::pattern,_extra=extra,err=err,count=count
+
+count=0 & err=''
+self->match_pattern,sources,targets,count=count,_extra=extra
+if count eq 0 then return
+
+for i=0,count-1 do begin
+ err=''
+ self->mirror,sources[i],targets[i],_extra=extra,err=err,recurse=0
+ if is_string(err) then self->log,err,_extra,/error
+endfor
+
+return & end
 ;---------------------------------------------------------------
 
 function mirror::key
@@ -356,11 +387,9 @@ end
 ;---------------------------------------------------------------
 pro mirror::save_state,_extra=extra,err=err
 
-if n_elements(extra) eq 0 then dextra='' else dextra=extra
-
 err=''
 state={new:self->new(),old:self->old(),diff:self->diff(),ulist:self->ulist(),$
-       target:self.target,source:self.source,extra:dextra,$
+       target:self.target,source:self.source,$
 	   new_snapshot:self.new_snapshot} 
 
 update_hash,self.hash,self->key(),state,_extra=extra,err=err ; ,/no_copy
@@ -398,34 +427,8 @@ endif else begin
  return
 endelse
 
-;-- override package keywords with command line
-
-self->override,state
-
 return
 
-end
-
-;---------------------------------------------------------------
-;-- override self property values
-
-pro mirror::override,state
-
-if ~is_struct(state) then return
-if ~is_struct(state.extra) then return
-
-if ptr_exist(self.run_keywords) then begin
- over=*self.run_keywords
- exclude=['get_patt','exclude_patt','ignore_patt']
- if is_struct(over) then fover=fix_extra(over,state.extra)
- if is_struct(fover) then fover=rem_tag(fover,exclude)
-endif
-
-struct_assign,state.extra,self,/nozero
-
-if is_struct(fover) then struct_assign,fover,self,/nozero
-
-return
 end
 
 ;---------------------------------------------------------------
@@ -871,7 +874,6 @@ err=''
 
 ;-- search files/directories
 
-
 self->search,_extra=extra,err=err
 if is_string(err) then return
 
@@ -908,15 +910,6 @@ self->set,tdirs='',tfiles='',sdirs='',sfiles=''
 
 ;-- Extract source patterns 
 
-ready=0b
-if is_string(self.get_patt) && ready then begin
- chk=where(stregex(self.source,self.get_patt,/bool),count)
- if count eq 0 then begin
-  err='Skipping'
-  return
- endif
-endif 
-
 if self.do_directory then begin
  item='directories' & space=' '
 endif else begin
@@ -925,7 +918,6 @@ endelse
 self->log,['Searching for '+item+' in: '+self.target],_extra=extra 
 
 self->search_url,out,_extra=extra,err=err,count=count
-
 if is_string(err) then return
 if count gt 0 then if self.do_directory then self->set,sdirs=out else self->set,sfiles=out
 
@@ -1086,14 +1078,6 @@ return,self->ptr_value(self.ulist)
 
 end
 
-;--------------------------------------------------------------
-function mirror::dlist
-
-return,self->ptr_value(self.dlist)
-
-end
-
-
 ;---------------------------------------------------------------
 function mirror::tfiles
 
@@ -1179,13 +1163,6 @@ function mirror::ocount
 
 chk=where(self->old() ne '',ocount)
 return,ocount
-end
-
-;------------------------------------------------------------------
-function mirror::dlcount
-
-chk=where(self->dlist() ne '',dlcount)
-return,dlcount
 end
 
 ;------------------------------------------------------------------
@@ -1626,6 +1603,7 @@ end
 
 pro mirror::reset
 
+;self->log,'Resetting..',/verb
 *self.sfiles=''
 *self.tfiles=''
 *self.sdirs=''
@@ -1634,7 +1612,6 @@ pro mirror::reset
 *self.new=''
 *self.old=''
 *self.ulist=''
-*self.dlist=''
 
 return & end
 
@@ -1736,6 +1713,7 @@ self->read,package,ndata,err=err,count=count
 if is_string(err) || (count eq 0) then return
 
 for i=0,count-1 do begin
+
  err=''
  self->set,log=''
  pdata=ndata[*,i]
@@ -1775,26 +1753,24 @@ for i=0,count-1 do begin
  son='^yes$|^true$'
  soff='no$|^false$'
  
+ do_deletes=boolean(1)
  item=self->parse(pdata,'do_deletes',/lower)
  if stregex(item,son,/bool,/fold) then do_deletes=boolean(1)
  if stregex(item,soff,/bool,/fold) then do_deletes=boolean(0)
  
+ force=boolean(0)
  item=self->parse(pdata,'force',/lower)
  if stregex(item,son,/bool,/fold) then force=boolean(1)
  if stregex(item,soff,/bool,/fold) then force=boolean(0)
  
+ get_newer=boolean(0)
  item=self->parse(pdata,'get_newer') 
  if stregex(item,son,/bool,/fold) then get_newer=boolean(1)
  if stregex(item,soff,/bool,/fold) then get_newer=boolean(0)
 
- item=self->parse(pdata,'exclude_patt')
- if is_string(item) then exclude_patt=item
- 
- item=self->parse(pdata,'get_patt')
- if is_string(item) then get_patt=item
- 
- item=self->parse(pdata,'local_ignore')
- if is_string(item) then local_ignore=item
+ exclude_patt=self->parse(pdata,'exclude_patt')
+ get_patt=self->parse(pdata,'get_patt')
+ local_ignore=self->parse(pdata,'local_ignore')
  
  update_log=self->parse(pdata,'update_log')
  
@@ -1809,8 +1785,9 @@ return & end
 ;--------------------------------------------------------------------------
 pro mirror::cleanup
 
+self->log,['','Cleaning up...'],/verbose
 ptr_free,self.tdirs,self.sdirs,self.sfiles,self.tfiles,self.log,$
- self.new,self.old,self.diff,self.ulist,self.run_keywords,self.dlist
+ self.new,self.old,self.diff,self.ulist
 obj_destroy,self.file_cache
 obj_destroy,self.dir_cache
 obj_destroy,self.hash
@@ -1863,8 +1840,6 @@ void={mirror, $
 	 new_snapshot:boolean(0),$
 	 hash:hash(),$
 	 directory_only:boolean(0),$
-	 run_keywords:ptr_new(),$
-	 dlist:ptr_new(),$
      inherits dotprop,inherits gen }
 
 return                                                                                            

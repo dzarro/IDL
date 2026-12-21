@@ -1,4 +1,24 @@
-
+;+
+; Project     : VSO
+;
+; Name        : SOCK_DIRECTORY
+;
+; Purpose     : Search for all subdirectories under URL
+;
+; Category    : utility system sockets
+;
+; Syntax      : IDL> sock_directory,url,out
+;
+; Inputs      : URL = remote URL directory to search
+;
+; Outputs     : OUT = subdirectory names
+;
+; Keywords    : ERR = error string
+;               COUNT = # of results
+;
+; History     : 20-December-2026, Zarro (Consultant/Retired) - written
+;               
+;-
 pro sock_directory,url,out,count=count,err=err,_extra=extra
 
 count=0 & out=''
