@@ -600,9 +600,11 @@ if ~same_target then begin
   dtlist=stregex(dtarget,'([^|]+)\|([^|]+)\|([^|]+)',/sub,/ext)
   dtfiles=dtlist[1,*]
   dtfiles=comdim2(dtfiles,/no_copy)
-  dtfiles=self->snap_remove(dtfiles)
-  dtfiles=file_basename(dtfiles)
-  for i=0,n_elements(dtfiles)-1 do self->log,'Unmatched target file: '+dtfiles[i],_extra=extra,1
+  dtfiles=self->snap_remove(dtfiles,count=dtcount)
+  if dtcount gt 0 then begin
+   dtfiles=file_basename(dtfiles)
+   for i=0,dtcount-1 do self->log,'Unmatched target file: '+dtfiles[i],_extra=extra,1
+  endif
  endif 
 endif
 
