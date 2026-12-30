@@ -95,8 +95,8 @@ self->set,source=source,target=target,_extra=extra
 self.file_cache=hash()
 self.dir_cache=hash()
 self.hash=hash()
-self.recurse=boolean(1)
-self.do_deletes=boolean(1)
+self.recurse=1b
+self.do_deletes=1b
 self->log,'Initializing Mirror',_extra=extra
 return,1                                                                                          
 end     
@@ -113,10 +113,7 @@ pro mirror::mirror,source,target,_extra=extra,err=err,run=run,$
                 append=append,log=log,package=package
 
 err=''
-main=~stregex(get_caller(),'\:\:mirror',/fold,/bool) 
-if main then stime=anytim2tai(!stime)
 run=keyword_set(run)
-
 self->reset
 
 pack=''
@@ -128,7 +125,8 @@ if is_string(pack) then begin
  return
 endif
 
-;-- save initial object state
+main=~stregex(get_caller(),'\:\:mirror',/fold,/bool)
+if main then stime=anytim2tai(!stime)
 
 temp=obj_struct(self)
 if exist(extra) then extra=fix_extra(extra,temp)
@@ -138,7 +136,7 @@ if is_string(err) then return
 
 if main then begin
  self->log,['','Mirroring '+self.source+' => '+self.target],_extra=extra,/verbose
-
+ 
  if file_basename(self.source) ne file_basename(self.target) then begin
   self->log,'Warning => source and target have different last directory names',_extra=extra,/verbose
  endif
@@ -168,7 +166,7 @@ if run then self->restore_state,found=found,_extra=extra,err=err
    
 if is_blank(err) && found then begin
  
- self->log,['','Using results of last directory search'],_extra=extra,/no_repeat
+ self->log,['','Using results of last directory scan'],_extra=extra,/no_repeat
  
 endif else begin
 
@@ -222,12 +220,12 @@ if ~no_changes then begin
 
 ;-- delete old directories
 
-  if (self->ocount() gt 0) then self->del_dir,self->old(),_extra=extra
+  if (self->ocount() gt 0) then self->del_dir,*self.old,_extra=extra
 
 ;-- create new directories
 
   if (self->ncount() gt 0) then begin
-   new_dirs=concat_dir(self.target,file_basename(self->new()))
+   new_dirs=concat_dir(self.target,file_basename(*self.new))
    self->mk_dir,new_dirs,_extra=extra
   endif
  
@@ -239,19 +237,16 @@ if run then self->delete_state,_extra=extra,err=err
 ;-- compare files
 
 if ~self.directory_only then begin
- self->set,do_directory=boolean(0)
+ self->set,do_directory=0b
   
 ;-- recover last scan search state
 
  found=0b
- if run then begin
-  self->restore_state,found=found,_extra=extra,err=err
- endif 
+ if run then self->restore_state,found=found,_extra=extra,err=err
  
  if is_blank(err) && found then begin
-  self->log,['','Using results of last file search'],_extra=extra,/no_repeat
+  self->log,['','Using results of last file scan'],_extra=extra,/no_repeat
  endif else begin
- 
   self->compare,err=err,_extra=extra
   if is_blank(err) && ~run then self->save_state,_extra=extra,err=err
  endelse 
@@ -260,6 +255,7 @@ if ~self.directory_only then begin
   self->log,'Skipping '+self.source,_extra=extra
   goto,skip
  endif
+ 
  
  no_changes=self->no_changes()
  
@@ -275,7 +271,7 @@ if ~self.directory_only then begin
     
 ;-- delete old files
 
-   if (self->ocount() gt 0) then self->del_file,self->old(),_extra=extra
+   if (self->ocount() gt 0) then self->del_file,*self.old,_extra=extra
 
 ;-- copy new/modified files
 
@@ -382,14 +378,16 @@ return,self.target+'_'+trim2(fix(self.do_directory))
 end
 
 ;---------------------------------------------------------------
+; save results of last scan
+
 pro mirror::save_state,_extra=extra,err=err
 
 err=''
-state={new:self->new(),old:self->old(),diff:self->diff(),ulist:self->ulist(),$
-       target:self.target,source:self.source,$
-	   new_snapshot:self.new_snapshot} 
 
-update_hash,self.hash,self->key(),state,_extra=extra,err=err ; ,/no_copy
+results=obj_struct(self)
+struct_assign,self,results,/nozero
+state={new:*self.new,old:*self.old,diff:*self.diff,ulist:*self.ulist,results:temporary(results)}    
+update_hash,self.hash,self->key(),state,_extra=extra,err=err,/no_copy
 
 if is_string(err) then self->log,err,_extra=extra,/error
 
@@ -404,7 +402,7 @@ pro mirror::restore_state,found=found,_extra=extra,err=err
 err=''
 found=0b
 
-update_hash,self.hash,self->key(),state,_extra=extra,err=err,/get
+update_hash,self.hash,self->key(),state,_extra=extra,err=err,/get,/no_copy
 
 if self.do_directory then item='directory' else item='file'
 
@@ -416,7 +414,8 @@ endif
 
 if self->same_state(state,_extra=extra) then begin
  self->set,new=state.new,old=state.old,diff=state.diff,ulist=state.ulist
- self.new_snapshot=state.new_snapshot
+ self->update_self,state.results
+ if is_struct(extra) then struct_assign,extra,self,/nozero
  found=1b
 endif else begin
  err='Corrupted previous scan '+item+' results'
@@ -428,6 +427,23 @@ return
 
 end
 
+;-------------------------------------------------------------------------------
+;-- update SELF 
+
+pro mirror::update_self,stc
+
+if ~is_struct(stc) then return
+ntags=n_tags(stc) & tags=tag_names(stc)
+
+for i=0,ntags-1 do begin
+ sz=size(stc.(i),/type)
+ if (sz eq 10) || (sz eq 11) then continue
+ if ~is_struct(temp) then temp=create_struct(tags[i],stc.(i)) else temp=create_struct(temp,tags[i],stc.(i))
+endfor
+
+if is_struct(temp) then struct_assign,temp,self,/nozero
+
+end
 ;---------------------------------------------------------------
 ;-- compare states of previous and current scans
 
@@ -435,7 +451,7 @@ function mirror::same_state,state,_extra=extra
 
 if ~is_struct(state) then return,0b
 
-same=(state.target eq self.target) && (state.source eq self.source)
+same=( (state.results).target eq self.target) && ( (state.results).source eq self.source)
     	 
 return,same
 end
@@ -532,7 +548,7 @@ if (error ne 0) then begin
  err=err_state()
  catch,/cancel
  message,/reset
- self.new_snapshot=boolean(1)
+ self.new_snapshot=1b
  self->log,err,_extra=extra,/error
  return
 endif
@@ -541,7 +557,7 @@ restore,sfile
 if (n_elements(snap_source_sav) eq 0) || (n_elements(snap_target_sav) eq 0) then begin
  err='Missing components in snapshot file'
  self->log,err,_extra=extra,/error
- self.new_snapshot=boolean(1)
+ self.new_snapshot=1b
  return
 endif
 
@@ -566,7 +582,7 @@ same_target=array_equal(snap_target,snap_target_sav)
 
 dsfiles=''
 if ~same_source then begin
- self.new_snapshot=boolean(1)
+ self.new_snapshot=1b
  dsource=str_difference(snap_source,snap_source_sav,count=dscount)
  if dscount gt 0 then begin
   dsfiles=self->extract(dsource,count=dscount)
@@ -578,7 +594,7 @@ endif
 
 dtfiles=''
 if ~same_target then begin
- self.new_snapshot=boolean(1)
+ self.new_snapshot=1b
  dtarget=str_difference(snap_target,snap_target_sav,count=dtcount)
  if dtcount gt 0 then begin
   dtlist=stregex(dtarget,'([^|]+)\|([^|]+)\|([^|]+)',/sub,/ext)
@@ -596,8 +612,8 @@ tfiles=[temporary(dsfiles),temporary(dtfiles)]
 dfiles=rem_blanks(get_uniq(tfiles),count=dcount)
 
 if dcount gt 0 then begin
- if (ncount gt 0) then dfiles=str_remove(dfiles,file_basename(self->new()),count=dcount)
- if (ocount gt 0) then dfiles=str_remove(dfiles,file_basename(self->old()),count=dcount)
+ if (ncount gt 0) then dfiles=str_remove(dfiles,file_basename(*self.new),count=dcount)
+ if (ocount gt 0) then dfiles=str_remove(dfiles,file_basename(*self.old),count=dcount)
  if dcount eq 1 then dfiles=dfiles[0]
  if dcount gt 0 then diff=self.source+'/'+file_basename(dfiles)
  self->log,['Source and target have different snapshots'],_extra=extra
@@ -768,7 +784,7 @@ self->snap_dir,snap_target_sav,err=err,_extra=extra,cache=0
 if is_string(err) then return
 
 save,file=sfile,snap_source_sav,snap_target_sav
-self.new_snapshot=boolean(0)
+self.new_snapshot=0b
 
 self->log,'Saved new snapshot: '+sfile,_extra=extra
 
@@ -779,6 +795,7 @@ return & end
 pro mirror::del_dir,dir,_ref_extra=extra,err=err
 
 err=''
+
 if ~self.do_deletes || self.keep_directories then return
 
 chk=where(dir ne '',ocount)
@@ -790,7 +807,7 @@ for i=0,ocount-1 do begin
  if self.keep_links && is_link(old) then continue
  if self->ignore(old) then continue
  file_delete2,old,/recursive,err=err,/disable
- if is_blank(err) then self->log,'Deleted directory: '+old,_extra=extra else $
+ if is_blank(err) then self->log,'Deleted target directory: '+old,_extra=extra else $
   self->log,err,_extra=extra,/error
 endfor
 
@@ -846,8 +863,8 @@ for i=0,ocount-1 do begin
  
  file_delete2,old,err=err,/disable  
  if is_blank(err) then begin
-  self->log,'Deleted file: '+old,_extra=extra 
-  self.new_snapshot=boolean(1)
+  self->log,'Deleted target file: '+old,_extra=extra 
+  self.new_snapshot=1b
  endif else begin
   self->log,err,_extra=extra,/error
  endelse
@@ -916,11 +933,11 @@ self->log,['Searching for '+item+' in: '+self.target],_extra=extra
 
 self->search_url,out,_extra=extra,err=err,count=count
 if is_string(err) then return
-if count gt 0 then if self.do_directory then self->set,sdirs=out else self->set,sfiles=out
+if self.do_directory then *self.sdirs=temporary(out) else *self.sfiles=temporary(out)
 
 self->search_dir,out,_extra=extra,err=err,count=count,/cache
 if is_string(err) then return
-if count gt 0 then if self.do_directory then self->set,tdirs=out else self->set,tfiles=out
+if self.do_directory then *self.tdirs=temporary(out) else *self.tfiles=temporary(out)
 
 return & end
 
@@ -974,32 +991,32 @@ if direct then item='directories' else item='files'
 if is_string(self.local_ignore) then begin
  scount=self->scount()
  if (scount gt 0) then begin
-  stemp=self->source()
-  if direct then snames=self->strip_url(stemp) else snames=file_basename(stemp)
-  
+  if direct then snames=self->strip_url(*self.sdirs) else snames=file_basename(*self.sfiles)
   out=str_remove(snames,self.local_ignore,_extra=extra,/regex,index=index,count=count)
   if count lt scount then begin
-   if count gt 0 then stemp=stemp[index] else stemp=''
-   if direct then self->set,sdirs=stemp else self->set,sfiles=stemp
+   case 1 of
+    direct:if count gt 0 then *self.sdirs=(*self.sdirs)[index] else *self.sdirs=''
+    else: if count gt 0 then *self.sfiles=(*self.sfiles)[index] else *self.sfiles=''
+   endcase
   endif
  endif
 
  tcount=self->tcount()
  if (tcount gt 0) then begin
-  ttemp=self->target()
-  if direct then tnames=self->convert(ttemp) else tnames=file_basename(ttemp) 
-  
+  if direct then tnames=self->convert(*self.tdirs) else tnames=file_basename(*self.tfiles) 
   out=str_remove(tnames,self.local_ignore,_extra=extra,rcount=rcount,rindex=rindex,/regex,$
                  count=count,index=index)
   
   if rcount gt 0 then begin
    self->log,'Following '+item+' will be ignored: ',_extra=extra
-   self->log,ttemp[rindex],_extra=extra
+   if direct then self->log,(*self.tdirs)[rindex],_extra=extra else self->log,(*self.tfiles)[rindex],_extra=extra
   endif
 
   if count lt tcount then begin
-   if count gt 0 then ttemp=ttemp[index] else ttemp=''
-   if direct then self->set,tdirs=ttemp else self->set,tfiles=ttemp
+   case 1 of
+    direct:if count gt 0 then *self.tdirs=(*self.tdirs)[index] else *self.tdirs=''
+    else: if count gt 0 then *self.tfiles=(*self.tfiles)[index] else *self.tfiles=''
+   endcase
   endif
  endif
  
@@ -1010,17 +1027,18 @@ endif
 if is_string(self.exclude_patt) then begin
  scount=self->scount()
  if scount gt 0 then begin
-  slist=self->source() 
-  if direct then snames=self->strip_url(slist) else snames=file_basename(slist)
+  if direct then snames=self->strip_url(*self.sdirs) else snames=file_basename(*self.sfiles)
   out=str_remove(snames,self.exclude_patt,_extra=extra,/regex,count=count,index=index,rcount=rcount,rindex=rindex)
   if direct then item='directories' else item='files'
   if rcount gt 0 then begin
    self->log,'Following '+item+' will be excluded: ',_extra=extra
-   self->log,slist[rindex],_extra=extra
+   if direct then self->log,(*self.sdirs)[rindex],_extra=extra else self->log,(*self.sfiles)[rindex],_extra=extra
   endif
   if count lt scount then begin
-   if count gt 0 then slist=slist[index]else slist=''
-   if direct then self->set,sdirs=slist else self->set,sfiles=slist
+   case 1 of
+    direct: if count gt 0 then *self.sdirs=(*self.sdirs)[index] else *self.sdirs=''
+	else: if count gt 0 then *self.sfiles=(*self.sfiles)[index] else *self.sfiles=''
+   endcase
   endif
  endif
 endif
@@ -1115,8 +1133,8 @@ end
 
 function mirror::scount
 
-if self.do_directory then ref=self->sdirs() else ref=self->sfiles()
-chk=where(ref ne '',count)
+if self.do_directory then chk=where(*self.sdirs ne '',count) else chk=where(*self.sfiles ne '', count)
+
 return,count
 
 end
@@ -1126,8 +1144,8 @@ end
 
 function mirror::tcount
 
-if self.do_directory then ref=self->tdirs() else ref=self->tfiles()
-chk=where(ref ne '',count)
+if self.do_directory then chk=where(*self.tdirs ne '',count) else chk=where(*self.tfiles ne '',count)
+
 return,count
 
 end
@@ -1151,28 +1169,28 @@ end
 ;--------------------------------------------------------------------
 function mirror::ncount
 
-chk=where(self->new() ne '',ncount)
+chk=where(*self.new ne '',ncount)
 return,ncount
 end
 
 ;-------------------------------------------------------------------
 function mirror::ocount
 
-chk=where(self->old() ne '',ocount)
+chk=where(*self.old ne '',ocount)
 return,ocount
 end
 
 ;------------------------------------------------------------------
 function mirror::dcount
 
-chk=where(self->diff() ne '',dcount)
+chk=where(*self.diff ne '',dcount)
 return,dcount
 end
 
 ;------------------------------------------------------------------
 function mirror::ucount
 
-chk=where(self->ulist() ne '',ucount)
+chk=where(*self.ulist ne '',ucount)
 return,ucount
 end
 
@@ -1186,44 +1204,36 @@ diff=''
 
 self->set,old='',new='',diff=diff
 
-scount=self->scount()
-if scount gt 0 then begin
- sout=self->source()
- sbout=file_basename(sout)
-endif
-
-tcount=self->tcount()
-if tcount gt 0 then begin
- tout=self->target()
- tbout=file_basename(tout)
-endif
+direct=self.do_directory
 
 ;-- look for new/defunct directories
 
-if self.do_directory then begin
+if direct then begin
  ulist=''
  self->set,ulist=ulist
- 
+ tcount=self->tcount()
+ scount=self->scount()
  case 1 of
   (tcount eq 0) && (scount eq 0): do_nothing=1
-  (tcount eq 0) && (scount gt 0): self->set,new=sout
-  (tcount gt 0) && (scount eq 0): self->set,old=tout
+  (tcount eq 0) && (scount gt 0): *self.new=*self.sdirs 
+  (tcount gt 0) && (scount eq 0): *self.old=*self.tdirs 
   else: begin
+   tbout=file_basename(*self.tdirs) & sbout=file_basename(*self.sdirs)
    oindex=rem_elem(tbout,sbout,ocount)
-   if ocount gt 0 then self->set,old=tout[oindex]
+   if ocount gt 0 then *self.old=(*self.tdirs)[oindex]
    nindex=rem_elem(sbout,tbout,ncount)
-   if ncount gt 0 then self->set,new=sout[nindex]
+   if ncount gt 0 then *self.new=(*self.sdirs)[nindex] 
   end
  endcase
  
  if tcount gt 0 then begin
-  ulist=tout
+  ulist=*self.tdirs
   ocount=self->ocount()
-  if (ocount gt 0) then ulist=str_remove(tout,self->old())
+  if (ocount gt 0) then ulist=str_remove(*self.tdirs,*self.old)
  endif
 
  ncount=self->ncount()
- if (ncount gt 0) then ulist=[ulist,concat_dir(self.target,file_basename(self->new()))]
+ if (ncount gt 0) then ulist=[ulist,concat_dir(self.target,file_basename(*self.new))]
  chk=where(ulist ne '',ucount)
  if ucount gt 0 then begin
   if ucount lt n_elements(ulist) then ulist=ulist[chk]
@@ -1235,36 +1245,37 @@ endif
 
 ;-- look for new/defunct/modified files
 
-if ~self.do_directory then begin
-
+if ~direct then begin
+ tcount=self->tcount()
+ scount=self->scount()
  case 1 of
   (tcount eq 0) && (scount eq 0): do_nothing=1
-  (tcount eq 0) && (scount gt 0): self->set,new=sout
-  (tcount gt 0) && (scount eq 0): self->set,old=tout
+  (tcount eq 0) && (scount gt 0): *self.new=*self.sfiles
+  (tcount gt 0) && (scount eq 0): *self.old=*self.tfiles
   else: begin
+   tbout=file_basename(*self.tfiles) & sbout=file_basename(*self.sfiles)
    oindex=rem_elem(tbout,sbout,ocount)
-   if ocount gt 0 then self->set,old=tout[oindex]
+   if ocount gt 0 then *self.old=(*self.tfiles)[oindex]
    nindex=rem_elem(sbout,tbout,ncount)
-   if ncount gt 0 then self->set,new=sout[nindex]
+   if ncount gt 0 then *self.new=(*self.sfiles)[nindex]
   
  ;-- filter files matching GET_PATT
  
    if is_string(self.get_patt) then begin
     dcount=0L
     if scount gt 0 then chk=where(stregex(sbout,self.get_patt,/bool),dcount)
-	if dcount gt 0 then self->set,diff=sout[chk] ; else self->log,'No files matching pattern: '+self.get_patt,_extra=extra
+	if dcount gt 0 then *self.diff=(*self.sfiles)[chk] else $
+	 self->log,'No files matching pattern: '+self.get_patt,_extra=extra
     return
    endif
    
  ;-- if forcing an update, then no need to check for file differences      
 
-   if self.force then begin
-    if scount gt 0 then begin
-     diff=sout
-     if (ncount gt 0) then diff=str_remove(sout,self->new())
-    endif
+   ready=0b
+   if self.force && ready then begin
+    self->search_url,out,count=count
+    self->set,diff=out
     self->log,'Forcing update from: '+self.source,_extra=extra 
-    self->set,diff=diff
     return
    endif
    
@@ -1276,7 +1287,7 @@ if ~self.do_directory then begin
     self->snap_compare,diff,_extra=extra,err=err
 	
     if is_blank(err) then begin
-     self->set,diff=diff
+     *self.diff=temporary(diff)
      return
     endif 
 	
@@ -1290,21 +1301,21 @@ if ~self.do_directory then begin
     chk=where(sbout[i] eq tbout,ccount)
     k=chk[0]
     if ccount eq 0 then continue
-    ssize=self->file(sout[i],time=stime,err=err,_extra=extra)
+    ssize=self->file((*self.sfiles)[i],time=stime,err=err,_extra=extra)
     if is_string(err) then continue
-    tsize=self->file(tout[k],time=ttime,err=err,_extra=extra)
+    tsize=self->file((*self.tfiles)[k],time=ttime,err=err,_extra=extra)
 	if is_string(err) then continue
     ssame=(tsize eq ssize)
     tdiff=abs((ttime-stime))
     tsame=tdiff eq 0.
     
     if ~ssame || ~tsame then begin
-     if diff[0] eq '' then diff=sout[i] else diff=[temporary(diff),sout[i]]
+     if diff[0] eq '' then diff=(*self.sfiles)[i] else diff=[temporary(diff),(*self.sfiles)[i]]
     endif
 	
    endfor
    
-   self->set,diff=diff
+   *self.diff=temporary(diff)
    dcount=self->dcount()
   end
  endcase
@@ -1373,29 +1384,29 @@ if (ncount eq 0) && (ocount eq 0) && (dcount eq 0) then begin
 endif
 
 if ocount gt 0 then begin
- old=self->old()
  pecho=1b
  if pecho then begin
   for i=0,ocount-1 do begin
-   lchk=is_link(old[i])
+   lchk=is_link( (*self.old)[i])
    if lchk then dtype=type+' (link)' else dtype=type
-   self->log,'Non-matching target '+dtype+': '+old[i],_extra=extra
+   self->log,'Non-matching target '+dtype+': '+(*self.old)[i],_extra=extra
   endfor
  endif
 endif
 
 if ncount gt 0 then begin
- new=self->new()
- item=concat_dir(self.target,file_basename(new))
+ item=concat_dir(self.target,file_basename(*self.new))
  for i=0,ncount-1 do self->log,'Missing target '+type+': '+item[i],_extra=extra
 endif
 
 dcount=self->dcount()
 if dcount gt 0 then begin
- diff=self->diff()
- if type eq 'file' then item=concat_dir(self.target,file_basename(diff)) else item=diff
+ if type eq 'file' then item=concat_dir(self.target,file_basename(*self.diff)) else item=*self.diff
  if self.force then mess='Requested target ' else mess='Modified target '
- for i=0,dcount-1 do self->log,mess+type+': '+item[i],_extra=extra
+ for i=0,dcount-1 do begin
+  if stregex(file_basename((*self.diff)[i]),self.get_patt,/bool) then mess='Matching target ' else mess='Modified target '
+  self->log,mess+type+': '+item[i],_extra=extra
+ endfor
 endif
 
 return & end
@@ -1438,7 +1449,7 @@ for i=0,count-1 do begin
  schk=where(status eq stats,scount)
  if scount gt 0 then mout=mstats[schk[0]]
  
- if is_string(err) || (schk[0] eq 1) then self.new_snapshot=boolean(1)
+ if is_string(err) || (schk[0] eq 1) then self.new_snapshot=1b
  
  self->log,mout,_extra=extra
  if is_blank(err) then begin
@@ -1750,20 +1761,20 @@ for i=0,count-1 do begin
  son='^yes$|^true$'
  soff='no$|^false$'
  
- do_deletes=boolean(1)
- item=self->parse(pdata,'do_deletes',/lower)
- if stregex(item,son,/bool,/fold) then do_deletes=boolean(1)
- if stregex(item,soff,/bool,/fold) then do_deletes=boolean(0)
+ do_deletes=1b
+ item=self->parse(pdata,'do_deletes')
+ if stregex(item,son,/bool,/fold) then do_deletes=1b
+ if stregex(item,soff,/bool,/fold) then do_deletes=0b
  
- force=boolean(0)
- item=self->parse(pdata,'force',/lower)
- if stregex(item,son,/bool,/fold) then force=boolean(1)
- if stregex(item,soff,/bool,/fold) then force=boolean(0)
+ force=0b
+ item=self->parse(pdata,'force')
+ if stregex(item,son,/bool,/fold) then force=1b
+ if stregex(item,soff,/bool,/fold) then force=0b
  
- get_newer=boolean(0)
+ get_newer=0b
  item=self->parse(pdata,'get_newer') 
- if stregex(item,son,/bool,/fold) then get_newer=boolean(1)
- if stregex(item,soff,/bool,/fold) then get_newer=boolean(0)
+ if stregex(item,son,/bool,/fold) then get_newer=1b
+ if stregex(item,soff,/bool,/fold) then get_newer=0b
 
  exclude_patt=self->parse(pdata,'exclude_patt')
  get_patt=self->parse(pdata,'get_patt')
@@ -1781,6 +1792,16 @@ return & end
 
 ;--------------------------------------------------------------------------
 pro mirror::cleanup
+
+error=0
+catch,error
+if (error ne 0) then begin
+ err=err_state()
+ catch,/cancel
+ message,/reset
+ mprint,err
+ return
+endif
 
 self->log,['','Cleaning up...'],/verbose
 ptr_free,self.tdirs,self.sdirs,self.sfiles,self.tfiles,self.log,$
@@ -1810,7 +1831,7 @@ pro mirror__define
 void={mirror, $                                                                                       
      source:'',$         ;-- source URL to mirror from                     
      target:'',$         ;-- target directory to mirror to
-     do_directory:boolean(0),$
+     do_directory:0b,$
      tdirs:ptr_new(), $
      sdirs:ptr_new(), $
      sfiles:ptr_new(),$
@@ -1823,20 +1844,20 @@ void={mirror, $
      local_ignore:'',$
      get_patt:'',$
      exclude_patt:'',$
-     do_deletes:boolean(0),$
-     force:boolean(0),$
-     no_snapshot:boolean(0),$
-     keep_directories:boolean(0),$
-     keep_links:boolean(0),$
-	 get_newer:boolean(0),$
+     do_deletes:0b,$
+     force:0b,$
+     no_snapshot:0b,$
+     keep_directories:0b,$
+     keep_links:0b,$
+	 get_newer:0b,$
      update_log:'',$
-     recurse:boolean(0),$
+     recurse:0b,$
      site:'',$
      file_cache:hash(),$
      dir_cache:hash(),$
-	 new_snapshot:boolean(0),$
+	 new_snapshot:0b,$
 	 hash:hash(),$
-	 directory_only:boolean(0),$
+	 directory_only:0b,$
      inherits dotprop,inherits gen }
 
 return                                                                                            
