@@ -165,9 +165,8 @@ found=0b
 if run then self->restore_state,found=found,_extra=extra,err=err
    
 if is_blank(err) && found then begin
- 
  self->log,['','Using results of last directory scan'],_extra=extra,/no_repeat
- 
+ no_changes=self->no_changes()
 endif else begin
 
  if is_string(self.local_ignore) then begin
@@ -190,7 +189,10 @@ endif else begin
  
  if is_blank(err) then begin
   self->compare,err=err,_extra=extra
-  if is_blank(err) && ~run then self->save_state,_extra=extra,err=err
+  if is_blank(err) then begin
+   no_changes=self->no_changes()
+   if ~run then self->save_state,_extra=extra,err=err
+  endif
  endif
  
 endelse
@@ -200,7 +202,7 @@ if is_string(err) then begin
  goto,skip
 endif
 
-no_changes=self->no_changes()
+;no_changes=self->no_changes()
 if ~run && no_changes then self->log,'No directory changes',_extra=extra,/verbose
 
 if run then begin
@@ -246,9 +248,13 @@ if ~self.directory_only then begin
  
  if is_blank(err) && found then begin
   self->log,['','Using results of last file scan'],_extra=extra,/no_repeat
+  no_changes=self->no_changes()
  endif else begin
   self->compare,err=err,_extra=extra
-  if is_blank(err) && ~run then self->save_state,_extra=extra,err=err
+  if is_blank(err) then begin
+   no_changes=self->no_changes()
+   if ~run then self->save_state,_extra=extra,err=err
+  endif
  endelse 
 
  if is_string(err) then begin
@@ -256,8 +262,7 @@ if ~self.directory_only then begin
   goto,skip
  endif
  
- 
- no_changes=self->no_changes()
+ ;no_changes=self->no_changes()
  
  if ~run && no_changes then self->log,'No file changes',_extra=extra,/verb
  
@@ -384,9 +389,10 @@ pro mirror::save_state,_extra=extra,err=err
 
 err=''
 
-results=obj_struct(self)
-struct_assign,self,results,/nozero
-state={new:*self.new,old:*self.old,diff:*self.diff,ulist:*self.ulist,results:temporary(results)}    
+results={target:self.target,source:self.source,new_snapshot:self.new_snapshot,keep_directories:self.keep_directories,$
+         do_deletes:self.do_deletes,keep_links:self.keep_links,force:self.force,get_newer:self.get_newer}
+		 
+state={new:*self.new,old:*self.old,diff:*self.diff,ulist:*self.ulist,results:results}    
 update_hash,self.hash,self->key(),state,_extra=extra,err=err,/no_copy
 
 if is_string(err) then self->log,err,_extra=extra,/error
@@ -414,7 +420,7 @@ endif
 
 if self->same_state(state,_extra=extra) then begin
  self->set,new=state.new,old=state.old,diff=state.diff,ulist=state.ulist
- self->update_self,state.results
+ struct_assign,state.results,self,/nozero
  if is_struct(extra) then struct_assign,extra,self,/nozero
  found=1b
 endif else begin
