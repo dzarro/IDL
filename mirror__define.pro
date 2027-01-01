@@ -167,7 +167,7 @@ if run then self->restore_state,found=found,_extra=extra,err=err
    
 if is_blank(err) && found then begin
  self->log,['','Using results of last directory scan'],_extra=extra,/no_repeat
- no_changes=self->no_changes()
+ changes=self->changes()
 endif else begin
 
  if is_string(self.local_ignore) then begin
@@ -191,9 +191,9 @@ endif else begin
  if is_blank(err) then begin
   self->compare,err=err,_extra=extra
   if is_blank(err) then begin
-   no_changes=self->no_changes()
+   changes=self->changes()
    if ~run then begin
-    if no_changes then self->log,'No directory changes',_extra=extra else self->changes,_extra=extra
+    if ~changes then self->log,'No directory changes',_extra=extra else self->show_changes,_extra=extra
     self->save_state,_extra=extra,err=err
    endif
   endif
@@ -217,7 +217,7 @@ if run then begin
  endif
 endif
 
-if run && ~no_changes then begin
+if run && changes then begin
  
 ;-- delete old directories
 
@@ -246,13 +246,13 @@ if ~self.directory_only then begin
  
  if is_blank(err) && found then begin
   self->log,['','Using results of last file scan'],_extra=extra,/no_repeat
-  no_changes=self->no_changes()
+  changes=self->changes()
  endif else begin
   self->compare,err=err,_extra=extra
   if is_blank(err) then begin
-   no_changes=self->no_changes()
+   changes=self->changes()
    if ~run then begin
-    if no_changes then self->log,'No file changes',_extra=extra else self->changes,_extra=extra
+    if ~changes then self->log,'No file changes',_extra=extra else self->show_changes,_extra=extra
     self->save_state,_extra=extra,err=err
    endif
   endif
@@ -265,7 +265,7 @@ if ~self.directory_only then begin
   
 ;-- process files
  
- if run && ~no_changes then begin
+ if run && changes then begin
     
 ;-- delete old files
 
@@ -1351,19 +1351,19 @@ end
 
 ;------------------------------------------------------------------------
 
-function mirror::no_changes
+function mirror::changes
 
 ncount=self->ncount()
 ocount=self->ocount()
 dcount=self->dcount()
 
-return,(ncount eq 0) && (ocount eq 0) && (dcount eq 0)
+return,(ncount ne 0) || (ocount ne 0) || (dcount ne 0)
 end
 
 ;-------------------------------------------------------------------------
 ;-- output summary of changes
 
-pro mirror::changes,_ref_extra=extra
+pro mirror::show_changes,_ref_extra=extra
 
 ncount=self->ncount()
 ocount=self->ocount()
