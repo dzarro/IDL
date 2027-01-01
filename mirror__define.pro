@@ -70,12 +70,14 @@
 ;                - used HASH for faster caching of search results
 ;                5-May-2022, Zarro (ADNET)
 ;                - fixed bug with HASH (after extended pandemic-related hiatus)
-;                12-November-2025 (Consultant/Retired)
+;                12-November-2025, Zarro (Consultant/Retired)
 ;                 - implemented extensive enhancements to support Linux and Windows
-;                19-November-2026 (Consultant/Retired)
+;                19-November-2026, Zarro (Consultant/Retired)
 ;                 - fixed bugs with LOCAL_IGNORE, updating snapshot files, and saving/restoring run states
-;                 9-December-2026 (Consultant/Retired)
+;                 9-December-2026, Zarro (Consultant/Retired)
 ;                 - corrected behavior of GET_PATT and FORCE keywords
+;                31-December-2026, Zarro (Consultant/Retired)
+;                 - plugged memory leaks
 ;
 ;Contact       : dzarro@solar.stanford.edu
 ;------------------------------------------------------------------
@@ -92,7 +94,6 @@ self.diff=ptr_new('',/all)
 self.ulist=ptr_new('',/all)
 self.log=ptr_new('',/all)
 self->set,source=source,target=target,_extra=extra
-self.file_cache=hash()
 self.dir_cache=hash()
 self.hash=hash()
 self.recurse=1b
@@ -191,7 +192,10 @@ endif else begin
   self->compare,err=err,_extra=extra
   if is_blank(err) then begin
    no_changes=self->no_changes()
-   if ~run then self->save_state,_extra=extra,err=err
+   if ~run then begin
+    if no_changes then self->log,'No directory changes',_extra=extra else self->changes,_extra=extra
+    self->save_state,_extra=extra,err=err
+   endif
   endif
  endif
  
@@ -201,9 +205,6 @@ if is_string(err) then begin
  self->log,'Skipping: '+self.source,_extra=extra
  goto,skip
 endif
-
-;no_changes=self->no_changes()
-if ~run && no_changes then self->log,'No directory changes',_extra=extra,/verbose
 
 if run then begin
  odir=self.target
@@ -216,22 +217,19 @@ if run then begin
  endif
 endif
 
-if ~no_changes then begin
- if ~run then  self->changes,_extra=extra
- if run then begin
-
+if run && ~no_changes then begin
+ 
 ;-- delete old directories
 
-  if (self->ocount() gt 0) then self->del_dir,*self.old,_extra=extra
+ if (self->ocount() gt 0) then self->del_dir,*self.old,_extra=extra
 
 ;-- create new directories
 
-  if (self->ncount() gt 0) then begin
-   new_dirs=concat_dir(self.target,file_basename(*self.new))
-   self->mk_dir,new_dirs,_extra=extra
-  endif
- 
+ if (self->ncount() gt 0) then begin
+  new_dirs=concat_dir(self.target,file_basename(*self.new))
+  self->mk_dir,new_dirs,_extra=extra
  endif
+
 endif
 
 if run then self->delete_state,_extra=extra,err=err
@@ -253,7 +251,10 @@ if ~self.directory_only then begin
   self->compare,err=err,_extra=extra
   if is_blank(err) then begin
    no_changes=self->no_changes()
-   if ~run then self->save_state,_extra=extra,err=err
+   if ~run then begin
+    if no_changes then self->log,'No file changes',_extra=extra else self->changes,_extra=extra
+    self->save_state,_extra=extra,err=err
+   endif
   endif
  endelse 
 
@@ -261,29 +262,20 @@ if ~self.directory_only then begin
   self->log,'Skipping '+self.source,_extra=extra
   goto,skip
  endif
- 
- ;no_changes=self->no_changes()
- 
- if ~run && no_changes then self->log,'No file changes',_extra=extra,/verb
- 
+  
 ;-- process files
  
- if ~no_changes then begin
-   
-  if ~run then self->changes,_extra=extra
-
-  if run then begin
+ if run && ~no_changes then begin
     
 ;-- delete old files
 
-   if (self->ocount() gt 0) then self->del_file,*self.old,_extra=extra
+  if (self->ocount() gt 0) then self->del_file,*self.old,_extra=extra
 
 ;-- copy new/modified files
 
-   ufiles=get_uniq( [temporary(self->new()),temporary(self->diff())] )
-   self->copy,ufiles,_extra=extra
+  ufiles=get_uniq( [temporary(self->new()),temporary(self->diff())] )
+  self->copy,ufiles,_extra=extra
   
-  endif
  endif
 
  if run then begin
@@ -391,8 +383,10 @@ err=''
 
 results={target:self.target,source:self.source,new_snapshot:self.new_snapshot,keep_directories:self.keep_directories,$
          do_deletes:self.do_deletes,keep_links:self.keep_links,force:self.force,get_newer:self.get_newer}
-		 
-state={new:*self.new,old:*self.old,diff:*self.diff,ulist:*self.ulist,results:results}    
+	
+state={new:temporary(*self.new),old:temporary(*self.old),diff:temporary(*self.diff),ulist:*self.ulist,results:results}    
+*self.new='' & *self.old='' & *self.diff=''
+
 update_hash,self.hash,self->key(),state,_extra=extra,err=err,/no_copy
 
 if is_string(err) then self->log,err,_extra=extra,/error
@@ -545,6 +539,7 @@ pro mirror::snap_compare,diff,_ref_extra=extra,err=err
 
 err='' 
 diff=''
+self.new_snapshot=0b
 if ~self->snap_have(err=err,_extra=extra) then return
 
 sfile=self->snap_file()
@@ -659,50 +654,45 @@ sdir=local_name(dir)
 
 if ~file_test(sdir,/directory,_extra=extra) then return
 
-;-- empty caches if requested 
+;-- empty cache if requested 
 
-empty_list=list('',0L)
+empty_dir={dirs:'',files:'',dcount:0L,fcount:0L,checked:0b}
 if keyword_set(clear_cache) then begin
- self.file_cache[sdir]=empty_list
- self.dir_cache[sdir]=empty_list
+ self.dir_cache[sdir]=empty_dir
  return
 endif
  
 caller=get_caller()
-
 if files_requested then item='files' else item='directories'
 self->log,caller+' requesting '+item,_extra=extra,1
 
 ;-- check caches if requested
 
 if keyword_set(cache) then begin
- if self.file_cache->haskey(sdir) && self.dir_cache->haskey(sdir) then begin
-  self->log,caller+' restoring '+item+' from cache using key value: '+sdir,_extra=extra,1
-  
-  if files_requested then begin
-   files=(self.file_cache[sdir])[0]
-   fcount=(self.file_cache[sdir])[1]
+ if self.dir_cache->haskey(sdir) then begin
+  stc=self.dir_cache[sdir]
+  if stc.checked then begin
+   if files_requested then begin
+    files=stc.files & fcount=stc.fcount
+	return
+   endif
+   if dirs_requested then begin
+    dirs=stc.dirs & dcount=stc.dcount
+	return
+   endif
   endif
-  if dirs_requested then begin
-   dirs=(self.dir_cache[sdir])[0]
-   dcount=(self.dir_cache[sdir])[1]
-  endif
-  return
- endif else self->log,caller+' skipping cache with no key value: '+sdir,_extra=extra,1
+ endif
 endif
-  
+
 ;-- initialize caches
 
-self.file_cache[sdir]=empty_list
-self.dir_cache[sdir]=empty_list
+self.dir_cache[sdir]=empty_dir
 
 ;-- first list everything
 
 self->log,caller+' calling FILE_SEARCH on '+sdir,_extra=extra,1
 path=concat_dir(sdir,'*')
-
 listing=file_search(path,count=count,/fully_qualify,/match_initial_dot,/nosort)
-
 if count eq 0 then return
 
 ;-- separate files and directories
@@ -718,23 +708,13 @@ endcase
 
 files=self->snap_remove(files,count=fcount)
 
-;-- update caches
+;-- update cache
 
-self.file_cache[sdir]=empty_list
-self.dir_cache[sdir]=empty_list
+if dcount eq 1 then dirs=dirs[0]
+if fcount eq 1 then files=files[0]
 
-if fcount gt 0 then begin
- if files_requested then $
-  self.file_cache[sdir]=list(files,fcount) else $
-   self.file_cache[sdir]=list(temporary(files),fcount)
-endif
+self.dir_cache[sdir]={dirs:dirs,files:files,dcount:dcount,fcount:fcount,checked:1b}
  
-if dcount gt 0 then begin
- if dirs_requested then $
-  self.dir_cache[sdir]=list(dirs,dcount) else $
-   self.dir_cache[sdir]=list(temporary(dirs),dcount)
-endif
-
 return & end
 
 ;-------------------------------------------------------------
@@ -1177,6 +1157,7 @@ end
 ;--------------------------------------------------------------------
 function mirror::ncount
 
+if n_elements(*self.new) eq 0 then return,0
 chk=where(*self.new ne '',ncount)
 return,ncount
 end
@@ -1184,6 +1165,7 @@ end
 ;-------------------------------------------------------------------
 function mirror::ocount
 
+if n_elements(*self.old) eq 0 then return,0
 chk=where(*self.old ne '',ocount)
 return,ocount
 end
@@ -1191,6 +1173,7 @@ end
 ;------------------------------------------------------------------
 function mirror::dcount
 
+if n_elements(*self.diff) eq 0 then return,0
 chk=where(*self.diff ne '',dcount)
 return,dcount
 end
@@ -1198,6 +1181,7 @@ end
 ;------------------------------------------------------------------
 function mirror::ucount
 
+if n_elements(*self.ulist) eq 0 then return,0
 chk=where(*self.ulist ne '',ucount)
 return,ucount
 end
@@ -1409,12 +1393,15 @@ endif
 
 dcount=self->dcount()
 if dcount gt 0 then begin
- if type eq 'file' then item=concat_dir(self.target,file_basename(*self.diff)) else item=*self.diff
+ bname=file_basename(*self.diff)
+ if type eq 'file' then item=concat_dir(self.target,bname) else item=*self.diff
  if self.force then mess='Requested target ' else mess='Modified target '
- for i=0,dcount-1 do begin
-  if stregex(file_basename((*self.diff)[i]),self.get_patt,/bool) then mess='Matching target ' else mess='Modified target '
-  self->log,mess+type+': '+item[i],_extra=extra
- endfor
+ mess=replicate(mess,dcount)
+ if is_string(self.get_patt) then begin
+  chk=where(stregex(bname,self.get_patt,/bool),bcount)
+  if bcount gt 0 then mess[chk]='Matching target '
+ endif
+ for i=0,dcount-1 do self->log,mess[i]+type+': '+item[i],_extra=extra
 endif
 
 return & end
@@ -1814,7 +1801,6 @@ endif
 self->log,['','Cleaning up...'],/verbose
 ptr_free,self.tdirs,self.sdirs,self.sfiles,self.tfiles,self.log,$
  self.new,self.old,self.diff,self.ulist
-obj_destroy,self.file_cache
 obj_destroy,self.dir_cache
 obj_destroy,self.hash
          
@@ -1861,7 +1847,6 @@ void={mirror, $
      update_log:'',$
      recurse:0b,$
      site:'',$
-     file_cache:hash(),$
      dir_cache:hash(),$
 	 new_snapshot:0b,$
 	 hash:hash(),$
